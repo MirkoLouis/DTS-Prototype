@@ -2,7 +2,6 @@
 
 namespace App\Modules\System;
 
-use App\Common\Database\Database;
 use App\Modules\Users\PinConfirmationService;
 
 class BackupManagerController
@@ -56,11 +55,7 @@ class BackupManagerController
 
     public function create()
     {
-        $db = Database::getInstance();
-        $payload = json_encode(['class' => \App\Modules\System\Jobs\CreateBackupJob::class, 'data' => []]);
-        $db->query("INSERT INTO jobs (queue, payload, attempts, available_at, created_at) VALUES ('default', :payload, 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())", [
-            'payload' => $payload
-        ]);
+        (new QueueService())->dispatch(\App\Modules\System\Jobs\CreateBackupJob::class);
 
         SystemAuditService::record('backup_requested', ['user_id' => (int) $_SESSION['user_id']]);
         $_SESSION['success'] = 'Backup has been queued and will be created in the background.';
@@ -138,10 +133,7 @@ class BackupManagerController
         // The job knows who asked, so it can notify them when the restore has finished
         $userId = (int) $_SESSION['user_id'];
         SystemAuditService::record('backup_restore_requested', ['file' => $safeFileName, 'user_id' => $userId]);
-        $payload = json_encode(['class' => \App\Modules\System\Jobs\RestoreBackupJob::class, 'data' => [$safeFileName, $userId]]);
-        Database::getInstance()->query("INSERT INTO jobs (queue, payload, attempts, available_at, created_at) VALUES ('default', :payload, 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())", [
-            'payload' => $payload
-        ]);
+        (new QueueService())->dispatch(\App\Modules\System\Jobs\RestoreBackupJob::class, [$safeFileName, $userId]);
 
         $_SESSION['success'] = 'Restore job has been queued. The current database is backed up first, and you will be notified when the restore finishes.';
         header('Location: /system/backups');

@@ -6,6 +6,7 @@ use App\Common\Config\Config;
 use App\Common\Database\Database;
 use App\Modules\Integrity\Jobs\IntegrityCheckJob;
 use App\Modules\Integrity\Jobs\SealUnsealedJob;
+use App\Modules\System\QueueService;
 use App\Modules\System\SystemAuditService;
 use App\Modules\Users\PinConfirmationService;
 
@@ -36,10 +37,7 @@ class SealUnsealedController
         }
 
         // The job gets only the check and the requester: the PIN never leaves this request
-        $payload = json_encode(['class' => SealUnsealedJob::class, 'data' => [$checkId, $userId]]);
-        Database::getInstance()->query("INSERT INTO jobs (queue, payload, attempts, available_at, created_at) VALUES ('default', :payload, 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())", [
-            'payload' => $payload,
-        ]);
+        (new QueueService())->dispatch(SealUnsealedJob::class, [$checkId, $userId]);
 
         $this->back('success', 'Sealing started. You will be notified when it finishes.');
     }

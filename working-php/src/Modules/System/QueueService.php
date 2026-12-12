@@ -24,6 +24,26 @@ class QueueService
     }
 
     /**
+     * Queue a job for the worker, due now, in the payload format runner.php reads; returns the job id.
+     *
+     * @param class-string $jobClass a class with a handle() method; its constructor receives $data as arguments
+     * @param array $data constructor arguments, stored as JSON (never put secrets such as a PIN here)
+     * @throws \InvalidArgumentException when the class does not exist
+     */
+    public function dispatch(string $jobClass, array $data = []): int
+    {
+        if (!class_exists($jobClass)) {
+            throw new \InvalidArgumentException("Job class {$jobClass} not found.");
+        }
+        $this->db->query(
+            "INSERT INTO jobs (queue, payload, attempts, available_at, created_at) VALUES ('default', :payload, 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())",
+            [':payload' => json_encode(['class' => $jobClass, 'data' => array_values($data)])]
+        );
+
+        return (int) $this->db->getConnection()->lastInsertId();
+    }
+
+    /**
      * The next job a worker should try to claim, or null when none is due.
      */
     public function nextPending(): ?array

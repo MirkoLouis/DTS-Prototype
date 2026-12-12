@@ -239,15 +239,7 @@ class SystemHealthController
             'user_id' => $_SESSION['user_id'] ?? null
         ]);
 
-        // Dispatch job by inserting into jobs table
-        $payload = json_encode([
-            'class' => \App\Modules\Integrity\Jobs\IntegrityCheckJob::class,
-            'data' => [$id]
-        ]);
-        
-        $db->query("INSERT INTO jobs (queue, payload, attempts, available_at, created_at) VALUES ('default', :payload, 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())", [
-            'payload' => $payload
-        ]);
+        (new \App\Modules\System\QueueService())->dispatch(\App\Modules\Integrity\Jobs\IntegrityCheckJob::class, [$id]);
 
         header('Content-Type: application/json');
         echo json_encode([

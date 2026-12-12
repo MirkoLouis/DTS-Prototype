@@ -157,4 +157,26 @@ class QueueServiceTest extends TestCase
         $this->assertSame(30, QueueService::abandonedTimeout(5, 10));
         $this->assertSame(3, QueueService::abandonedTimeout(0, 0));
     }
+
+    // dispatch() queues a due, unreserved job in the payload format runner.php reads, and returns its id
+    public function test_dispatch_queues_a_due_job_in_the_runner_format(): void
+    {
+        $queue = new QueueService();
+
+        $id = $queue->dispatch(QueueService::class, ['check-1', 7]);
+
+        $job = Database::getInstance()->query('SELECT * FROM jobs WHERE id = :id', [':id' => $id])->fetch();
+        $this->assertSame('default', $job['queue']);
+        $this->assertSame(['class' => QueueService::class, 'data' => ['check-1', 7]], json_decode($job['payload'], true));
+        $this->assertNull($job['reserved_at']);
+        $this->assertSame(0, (int) $job['attempts']);
+        $this->assertSame($id, (int) $queue->nextPending()['id']);
+    }
+
+    // A job class that does not exist is refused when queued, not discovered later by the worker
+    public function test_dispatch_refuses_an_unknown_class(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        (new QueueService())->dispatch('App\\NoSuchJob');
+    }
 }

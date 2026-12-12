@@ -58,10 +58,7 @@ class StatisticsController
                 'filters' => $filtersJson
             ]);
 
-            $payload = json_encode(['class' => \App\Modules\Analytics\Jobs\GenerateReportJob::class, 'data' => [$jobId, $userId, $filters]]);
-            $db->query("INSERT INTO jobs (queue, payload, attempts, available_at, created_at) VALUES ('default', :payload, 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())", [
-                'payload' => $payload
-            ]);
+            (new \App\Modules\System\QueueService())->dispatch(\App\Modules\Analytics\Jobs\GenerateReportJob::class, [$jobId, $userId, $filters]);
 
             echo json_encode(['status' => 'success', 'message' => 'Report generation started.', 'job_id' => $jobId]);
             exit;
