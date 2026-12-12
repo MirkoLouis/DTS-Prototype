@@ -430,6 +430,33 @@ class ChainSealService
     }
 
     /**
+     * Seal what a seeder has just written, then fail loudly if anything is still unsealed (used by the seeders).
+     *
+     * Missing seals are allowed even on a database the audit log records as sealed: the caller has just truncated the
+     * tables and written every chain itself, so a missing seal cannot be a removed one. Without that permission a reseed
+     * after the first sealing seals nothing and the next integrity check reports every entry as an invalid seal.
+     *
+     * @return array the statistics of sealExisting()
+     * @throws \RuntimeException when an entry or a document with entries is left without a seal
+     */
+    public static function sealFreshlySeeded(): array
+    {
+        $stats = self::sealExisting(false, null, false, true);
+
+        $unsealedEntries = (int) Database::getInstance()->query(
+            "SELECT COUNT(*) FROM document_logs WHERE seal IS NULL OR seal = ''"
+        )->fetchColumn();
+        $unsealedDocuments = self::countUnsealedDocuments();
+        if ($unsealedEntries > 0 || $unsealedDocuments > 0) {
+            throw new \RuntimeException(
+                "Sealing the seeded data left {$unsealedEntries} entries and {$unsealedDocuments} documents without a seal."
+            );
+        }
+
+        return $stats;
+    }
+
+    /**
      * The next batch of full document rows after $lastId.
      */
     private static function documentBatch(int $lastId, ?array $documentIds): array
