@@ -147,6 +147,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:chain-head-export-service` | The chain-head export zip holds a fresh signed checkpoint that verifies offline with the public key (also through the README's own snippet), the audit log with its own export record, and a README. |
 | `test:chain-head-export` | Export chain heads on System Overview is admin only, needs the Security PIN, records the export, serves the zip and leaves no temporary file. |
 | `test:chain-checkpoint-heads` | The newest checkpoint's heads are returned only when the file still verifies; none without a checkpoint. |
+| `test:unsealed-document-classifier` | Documents with missing seals are sorted into expected, expected with checkpoint, review and refused by their evidence (cutoff, partial seals, rollback, restore). |
 | `test:cache-middleware-write` | The response cache writes atomically and treats empty or unreadable files as a miss. |
 
 *Performance*
