@@ -4,6 +4,7 @@ namespace Tests\Workflow;
 
 use App\Common\Config\Config;
 use App\Common\Database\Database;
+use App\Common\Security\IntegrityKey;
 use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\Jobs\ChainCheckpointJob;
 use App\Modules\Integrity\Jobs\IntegrityCheckJob;
@@ -18,6 +19,15 @@ use Tests\TestCase;
  */
 class SealUnsealedJobTest extends TestCase
 {
+    /**
+     * Give the key back to later tests.
+     */
+    protected function tearDown(): void
+    {
+        putenv(IntegrityKey::TEST_OVERRIDE_VARIABLE);
+        parent::tearDown();
+    }
+
     /**
      * Start without an audit log, checkpoints or a sealable list.
      */
@@ -136,5 +146,66 @@ class SealUnsealedJobTest extends TestCase
         $this->assertNotSame('', $this->chainSeal((int) $first['id']));
         $this->assertSame('', $this->chainSeal((int) $second['id']));
         $this->assertSame(1, $this->lastAudit('chain_seals_written')['data']['skipped']);
+    }
+
+    /**
+     * The rows a document is accepted on stay locked until it is sealed, so nobody can strip a seal in between.
+     */
+    public function test_rows_are_locked_while_accepted_and_sealed(): void
+    {
+        [$first, , ] = $this->twoOldUnsealedAndACheck();
+        $other = Database::openConnection();
+        $other->exec('SET SESSION innodb_lock_wait_timeout = 1');
+        $blocked = [];
+
+        $stats = ChainSealService::sealIf([(int) $first['id']], function (array $document, array $logs) use ($other, &$blocked): bool {
+            foreach (['UPDATE documents SET chain_seal = NULL WHERE id = ?' => $document['id'], 'UPDATE document_logs SET seal = NULL WHERE id = ?' => $logs[0]['id']] as $sql => $id) {
+                try {
+                    $other->prepare($sql)->execute([$id]);
+                    $blocked[] = false;
+                } catch (\PDOException $e) {
+                    // 1205: lock wait timeout exceeded
+                    $blocked[] = str_contains($e->getMessage(), '1205');
+                }
+            }
+
+            return true;
+        });
+
+        $this->assertSame([true, true], $blocked);
+        $this->assertSame(1, $stats['documents_sealed']);
+    }
+
+    /**
+     * Documents the callback rejects, or that no longer exist, are counted as skipped and not sealed.
+     */
+    public function test_seal_if_skips_rejected_and_missing_documents(): void
+    {
+        [$first, $second, ] = $this->twoOldUnsealedAndACheck();
+
+        $stats = ChainSealService::sealIf([(int) $first['id'], (int) $second['id'], 999999], fn (array $document) => (int) $document['id'] === (int) $first['id']);
+
+        $this->assertSame(1, $stats['documents_sealed']);
+        $this->assertSame(2, $stats['skipped']);
+        $this->assertSame('', $this->chainSeal((int) $second['id']));
+    }
+
+    /**
+     * A job that fails tells the requester and still fails (so the queue lists it under Failed Jobs).
+     */
+    public function test_failure_is_notified_and_rethrown(): void
+    {
+        [, , $checkId] = $this->twoOldUnsealedAndACheck();
+        $adminId = $this->fx['users']['admin'];
+        putenv(IntegrityKey::TEST_OVERRIDE_VARIABLE . '=' . IntegrityKey::TEST_NO_KEY);
+
+        try {
+            (new SealUnsealedJob($checkId, $adminId))->handle();
+            $this->fail('The job must fail without the key.');
+        } catch (\RuntimeException $e) {
+            $notification = $this->lastNotification($adminId);
+            $this->assertSame('Sealing failed', $notification['title']);
+            $this->assertStringContainsString('Nothing after the failed batch was sealed', $notification['message']);
+        }
     }
 }

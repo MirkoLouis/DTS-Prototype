@@ -27,8 +27,12 @@ class SealUnsealedController
         if ($refusal !== null) {
             $this->back('error', $refusal);
         }
-        if ($checkId === '' || !$this->isNewestCheck($checkId)) {
+        $documentIds = $checkId === '' ? null : $this->newestCheckDocumentIds($checkId);
+        if ($documentIds === null) {
             $this->back('error', 'The integrity check result is out of date. Run the Integrity Check again.');
+        }
+        if ($documentIds === []) {
+            $this->back('error', 'The newest Integrity Check found nothing to seal.');
         }
 
         // The job gets only the check and the requester: the PIN never leaves this request
@@ -76,14 +80,17 @@ class SealUnsealedController
     }
 
     /**
-     * Whether the given id is the check the current sealable list came from.
+     * The sealable document ids of the given check, or null when it is not the check the current list came from.
      */
-    private function isNewestCheck(string $checkId): bool
+    private function newestCheckDocumentIds(string $checkId): ?array
     {
         $path = IntegrityCheckJob::sealablePath();
         $list = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+        if (!is_array($list) || ($list['check_id'] ?? null) !== $checkId) {
+            return null;
+        }
 
-        return is_array($list) && ($list['check_id'] ?? null) === $checkId;
+        return (array) ($list['document_ids'] ?? []);
     }
 
     /**

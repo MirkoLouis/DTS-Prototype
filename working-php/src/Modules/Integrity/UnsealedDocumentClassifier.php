@@ -31,19 +31,49 @@ class UnsealedDocumentClassifier
      */
     public static function context(): array
     {
-        $sealed = SystemAuditService::lookup(ChainSealService::SEALED_EVENT, ['database' => (string) Config::get('database', 'dbname', '')]);
-        $restored = SystemAuditService::latest('backup_restored', []);
-        $checkpoint = (new ChainCheckpointJob())->latestIntactHeads();
+        return self::contextFrom(
+            SystemAuditService::lookup(ChainSealService::SEALED_EVENT, ['database' => (string) Config::get('database', 'dbname', '')]),
+            SystemAuditService::latest('backup_restored', []),
+            (new ChainCheckpointJob())->latestIntactHeads()
+        );
+    }
 
-        $restoredAfterCheckpoint = $checkpoint !== null && $restored['ts'] !== null
+    /**
+     * The context from the audit-log answers and the checkpoint; a record whose time cannot be read fails closed.
+     *
+     * @param array{verified: bool, found: bool, ts: ?string} $sealed SystemAuditService::lookup() of the sealing event
+     * @param array{verified: bool, ts: ?string} $restored SystemAuditService::latest() of the restore event
+     */
+    public static function contextFrom(array $sealed, array $restored, ?array $checkpoint): array
+    {
+        // A record that exists without a readable time cannot anchor anything: treat the log as untrusted (everything to review)
+        $timesReadable = (!$sealed['found'] || self::readableTime($sealed['ts'])) && ($restored['ts'] === null || self::readableTime($restored['ts']));
+
+        $restoredAfterCheckpoint = $timesReadable && $checkpoint !== null && $restored['ts'] !== null
             && self::time($restored['ts']) > self::time($checkpoint['created_at']);
 
         return [
-            'audit_verified' => $sealed['verified'] && $restored['verified'],
-            'cutoff' => $sealed['ts'],
+            'audit_verified' => $sealed['verified'] && $restored['verified'] && $timesReadable,
+            'cutoff' => $sealed['found'] && $timesReadable ? $sealed['ts'] : null,
             'checkpoint' => $checkpoint,
             'restored_after_checkpoint' => $restoredAfterCheckpoint,
         ];
+    }
+
+    /**
+     * Whether a value is a non-empty date and time PHP can read.
+     */
+    private static function readableTime(?string $value): bool
+    {
+        if ($value === null || trim($value) === '') {
+            return false;
+        }
+        try {
+            self::time($value);
+            return true;
+        } catch (\Exception) {
+            return false;
+        }
     }
 
     /**

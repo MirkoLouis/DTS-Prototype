@@ -163,4 +163,34 @@ class UnsealedDocumentClassifierTest extends TestCase
     {
         $this->assertSame([Classifier::EXPECTED, Classifier::EXPECTED_CHECKPOINT], Classifier::SEALABLE);
     }
+
+    /**
+     * A sealing or restore record without a usable time cannot be trusted, so the context fails closed (review).
+     */
+    public function test_record_without_a_time_fails_closed(): void
+    {
+        $ok = ['verified' => true, 'found' => true, 'ts' => self::CUTOFF];
+        $none = ['verified' => true, 'ts' => null];
+
+        $this->assertTrue(Classifier::contextFrom($ok, $none, null)['audit_verified']);
+        $this->assertSame(self::CUTOFF, Classifier::contextFrom($ok, $none, null)['cutoff']);
+        $this->assertTrue(Classifier::contextFrom(['verified' => true, 'found' => false, 'ts' => null], $none, null)['audit_verified']);
+        $this->assertFalse(Classifier::contextFrom(['found' => true, 'ts' => null] + $ok, $none, null)['audit_verified']);
+        $this->assertFalse(Classifier::contextFrom(['ts' => ''] + $ok, $none, null)['audit_verified']);
+        $this->assertFalse(Classifier::contextFrom(['ts' => 'not a time'] + $ok, $none, null)['audit_verified']);
+        $this->assertFalse(Classifier::contextFrom($ok, ['verified' => true, 'ts' => ''], null)['audit_verified']);
+    }
+
+    /**
+     * A restore newer than the checkpoint is recognised; an older one is not.
+     */
+    public function test_context_compares_restore_and_checkpoint_times(): void
+    {
+        $sealed = ['verified' => true, 'found' => false, 'ts' => null];
+        $checkpoint = ['created_at' => '2026-11-19 08:00:00', 'heads' => []];
+
+        $this->assertTrue(Classifier::contextFrom($sealed, ['verified' => true, 'ts' => '2026-11-19T08:00:01+08:00'], $checkpoint)['restored_after_checkpoint']);
+        $this->assertFalse(Classifier::contextFrom($sealed, ['verified' => true, 'ts' => '2026-11-19T07:59:59+08:00'], $checkpoint)['restored_after_checkpoint']);
+        $this->assertFalse(Classifier::contextFrom($sealed, ['verified' => true, 'ts' => null], $checkpoint)['restored_after_checkpoint']);
+    }
 }

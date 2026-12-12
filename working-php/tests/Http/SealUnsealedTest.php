@@ -234,4 +234,19 @@ class SealUnsealedTest extends TestCase
 
         $this->assertStringNotContainsString('action="/system-health/seal-unsealed"', $body);
     }
+
+    /**
+     * A check with nothing sealable queues no job.
+     */
+    public function test_bulk_seal_with_nothing_sealable_queues_nothing(): void
+    {
+        Fixtures::submit();
+        $checkId = IntegrityAudit::run($this->fx['users']['admin'])['sealing']['check_id'];
+        $client = $this->admin();
+
+        $client->post(self::BULK_URL, ['check_id' => $checkId, 'pin' => TestDatabase::PIN]);
+
+        $this->assertSame([], $this->queuedSealJobs());
+        $this->assertStringContainsString('The newest Integrity Check found nothing to seal.', $client->get('/system-overview')['body']);
+    }
 }
