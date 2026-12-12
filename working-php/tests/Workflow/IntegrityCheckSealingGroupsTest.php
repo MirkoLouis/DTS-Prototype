@@ -96,4 +96,53 @@ class IntegrityCheckSealingGroupsTest extends TestCase
         $this->assertNull($results['sealing']);
         $this->assertFalse(is_file(IntegrityCheckJob::sealablePath()) && json_decode((string) file_get_contents(IntegrityCheckJob::sealablePath()), true)['document_ids'] !== []);
     }
+
+    /**
+     * An audit log that no longer verifies cannot vouch for the cutoff: every candidate goes to review, nothing is sealable.
+     */
+    public function test_altered_audit_log_sends_everything_to_review(): void
+    {
+        $db = Database::getInstance();
+        $old = Fixtures::submit();
+        $db->query('UPDATE document_logs SET seal = NULL WHERE document_id = :id', [':id' => $old['id']]);
+        $db->query('UPDATE documents SET chain_seal = NULL WHERE id = :id', [':id' => $old['id']]);
+        sleep(1);
+        SystemAuditService::record(ChainSealService::SEALED_EVENT, ['database' => (string) Config::get('database', 'dbname')]);
+        SystemAuditService::record('unrelated_event', ['note' => 'original']);
+        // Change one byte of the last line's data without fixing its mac
+        $lines = file(SystemAuditService::path(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $lines[count($lines) - 1] = str_replace('original', 'origina1', $lines[count($lines) - 1]);
+        file_put_contents(SystemAuditService::path(), implode("\n", $lines) . "\n");
+
+        $results = IntegrityAudit::run($this->fx['users']['admin']);
+
+        $this->assertNotSame([], $results['audit_log']['bad_lines']);
+        $this->assertSame(0, $results['sealing']['expected'] + $results['sealing']['expected_checkpoint']);
+        $this->assertSame(1, $results['sealing']['review']);
+        $this->assertSame([$old['tracking_code']], $results['sealing']['review_tracking_codes']);
+        $this->assertSame([], json_decode((string) file_get_contents(IntegrityCheckJob::sealablePath()), true)['document_ids']);
+    }
+
+    /**
+     * On a database never recorded as sealed there is no cutoff: a wholly unsealed chain that verifies is sealable,
+     * however recent its entries.
+     */
+    public function test_database_never_sealed_makes_unsealed_documents_sealable(): void
+    {
+        $db = Database::getInstance();
+        $document = Fixtures::submit();
+        $db->query('UPDATE document_logs SET seal = NULL WHERE document_id = :id', [':id' => $document['id']]);
+        $db->query('UPDATE documents SET chain_seal = NULL WHERE id = :id', [':id' => $document['id']]);
+
+        $results = IntegrityAudit::run($this->fx['users']['admin']);
+
+        $this->assertFalse($results['database_sealed']);
+        $this->assertNull($results['sealing']['cutoff']);
+        $this->assertSame(1, $results['sealing']['expected']);
+        $this->assertSame(0, $results['sealing']['review']);
+        $this->assertSame([(int) $document['id']], json_decode((string) file_get_contents(IntegrityCheckJob::sealablePath()), true)['document_ids']);
+        // The existing counters still call it unsealed, not tampered
+        $this->assertSame(1, $results['unsealed_documents']);
+        $this->assertSame(0, $results['invalid_chain_seals']);
+    }
 }
