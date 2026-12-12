@@ -69,14 +69,17 @@ class IndexUsageTest extends TestCase
         $otherDepartment = $this->fx['departments']['Cash Unit'];
         $db = Database::getInstance();
 
+        // One reference time for every row: a separate NOW() per insert can cross a second boundary and tie two rows
+        $now = (string) $db->query('SELECT NOW()')->fetchColumn();
+
         // Twelve department notifications, two of the user's own, one read, one for another department
         for ($i = 1; $i <= 12; $i++) {
-            $db->query('INSERT INTO notifications (department_id, title, message, created_at) VALUES (:d, :t, \'m\', NOW() - INTERVAL :s SECOND)', [':d' => $departmentId, ':t' => "dept {$i}", ':s' => 100 + $i]);
+            $db->query('INSERT INTO notifications (department_id, title, message, created_at) VALUES (:d, :t, \'m\', :now - INTERVAL :s SECOND)', [':d' => $departmentId, ':t' => "dept {$i}", ':now' => $now, ':s' => 100 + $i]);
         }
-        $db->query('INSERT INTO notifications (user_id, title, message, created_at) VALUES (:u, \'mine newest\', \'m\', NOW() - INTERVAL 1 SECOND)', [':u' => $userId]);
-        $db->query('INSERT INTO notifications (user_id, title, message, created_at) VALUES (:u, \'mine oldest\', \'m\', NOW() - INTERVAL 1000 SECOND)', [':u' => $userId]);
-        $db->query('INSERT INTO notifications (user_id, title, message, is_read, created_at) VALUES (:u, \'read\', \'m\', 1, NOW())', [':u' => $userId]);
-        $db->query('INSERT INTO notifications (department_id, title, message, created_at) VALUES (:d, \'other department\', \'m\', NOW())', [':d' => $otherDepartment]);
+        $db->query('INSERT INTO notifications (user_id, title, message, created_at) VALUES (:u, \'mine newest\', \'m\', :now - INTERVAL 1 SECOND)', [':u' => $userId, ':now' => $now]);
+        $db->query('INSERT INTO notifications (user_id, title, message, created_at) VALUES (:u, \'mine oldest\', \'m\', :now - INTERVAL 1000 SECOND)', [':u' => $userId, ':now' => $now]);
+        $db->query('INSERT INTO notifications (user_id, title, message, is_read, created_at) VALUES (:u, \'read\', \'m\', 1, :now)', [':u' => $userId, ':now' => $now]);
+        $db->query('INSERT INTO notifications (department_id, title, message, created_at) VALUES (:d, \'other department\', \'m\', :now)', [':d' => $otherDepartment, ':now' => $now]);
 
         // With a department: own newest first, then department notifications by age; the oldest of the user's are cut by the limit of 10
         $_SESSION = ['user_id' => $userId, 'department_id' => $departmentId];
