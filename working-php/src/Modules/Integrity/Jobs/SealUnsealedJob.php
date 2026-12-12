@@ -15,13 +15,20 @@ use App\Modules\System\SystemAuditService;
  * The check's list is only a starting point: a document that changed since the check (edited row, new entry, a seal
  * that appeared or disappeared) is sorted again, on rows locked until it is sealed, and skipped unless it is still in a
  * sealable group.
+ *
+ * In review mode it seals the review documents the admin selected in the review modal: only ids still on that check's
+ * review list, and only while their chain verifies (a review document is sealed by the admin's decision, not its group).
  */
 class SealUnsealedJob
 {
+    public const MODE_SEALABLE = 'sealable';
+    public const MODE_REVIEW = 'review';
+
     /**
-     * Remember which check's list to seal and who asked (to notify them); the PIN was checked in the request.
+     * Remember which check's list to seal, who asked (to notify them) and, in review mode, the selected documents;
+     * the PIN was checked in the request.
      */
-    public function __construct(private string $checkId, private int $userId)
+    public function __construct(private string $checkId, private int $userId, private string $mode = self::MODE_SEALABLE, private array $selectedIds = [])
     {
     }
 
@@ -36,10 +43,14 @@ class SealUnsealedJob
             return;
         }
 
+        $review = $this->mode === self::MODE_REVIEW;
         try {
             $context = UnsealedDocumentClassifier::context();
-            // Sorted again on the rows sealIf locks, so what is judged sealable is exactly what gets sealed
-            $stats = ChainSealService::sealIf($documentIds, fn (array $document, array $logs): bool => self::stillSealable($document, $logs, $context));
+            // Judged again on the rows sealIf locks, so what is accepted is exactly what gets sealed
+            $accept = $review
+                ? fn (array $document, array $logs): bool => self::stillVerifiable($document, $logs)
+                : fn (array $document, array $logs): bool => self::stillSealable($document, $logs, $context);
+            $stats = ChainSealService::sealIf($documentIds, $accept);
         } catch (\Throwable $e) {
             // Batches already committed stay sealed; the queue lists the job under Failed Jobs, the requester hears it here
             $this->notify('Sealing failed', 'Sealing stopped with an error: ' . $e->getMessage() . '. Nothing after the failed batch was sealed. Run the Integrity Check again to see what is left.', 'error');
@@ -49,35 +60,50 @@ class SealUnsealedJob
 
         SystemAuditService::record('chain_seals_written', [
             'database' => (string) Config::get('database', 'dbname', ''),
-            'source' => 'system_overview',
+            'source' => $review ? 'system_overview_review' : 'system_overview',
             'check_id' => $this->checkId,
             'user_id' => $this->userId,
             'documents_sealed' => $stats['documents_sealed'],
             'entries_sealed' => $stats['entries_sealed'],
             'skipped' => $stats['skipped'],
             'refused_documents' => $refusedCodes,
-        ]);
+        ] + ($review ? ['document_ids' => $documentIds] : []));
 
         $refused = $refusedCodes === [] ? '' : ' Refused while sealing: ' . implode(', ', $refusedCodes) . '.';
         $this->notify(
             'Sealing finished',
-            "{$stats['documents_sealed']} document(s) sealed, {$stats['skipped']} skipped (changed since the check).{$refused} Run the Integrity Check again to confirm.",
+            "{$stats['documents_sealed']} document(s) sealed, {$stats['skipped']} skipped (" . ($review ? 'changed or no longer verifiable' : 'changed since the check') . ").{$refused} Run the Integrity Check again to confirm.",
             $stats['skipped'] > 0 || $refusedCodes !== [] ? 'warning' : 'success'
         );
     }
 
     /**
-     * The newest check's sealable document ids, or null when the list is missing or belongs to another check.
+     * The ids to seal: the newest check's sealable list, or in review mode the selected ids still on its review list;
+     * null when the list is missing or belongs to another check.
      */
     private function listedDocumentIds(): ?array
     {
-        $path = IntegrityCheckJob::sealablePath();
+        $path = $this->mode === self::MODE_REVIEW ? IntegrityCheckJob::reviewPath() : IntegrityCheckJob::sealablePath();
         $list = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
         if (!is_array($list) || ($list['check_id'] ?? null) !== $this->checkId) {
             return null;
         }
+        if ($this->mode !== self::MODE_REVIEW) {
+            return array_map('intval', (array) ($list['document_ids'] ?? []));
+        }
 
-        return array_map('intval', (array) ($list['document_ids'] ?? []));
+        $reviewIds = array_map(fn ($row) => (int) $row[0], (array) ($list['documents'] ?? []));
+
+        return array_values(array_intersect($reviewIds, array_map('intval', $this->selectedIds)));
+    }
+
+    /**
+     * Whether a selected review document still misses a seal and its chain still verifies.
+     */
+    private static function stillVerifiable(array $document, array $logs): bool
+    {
+        return UnsealedDocumentClassifier::needsClassification($document, $logs)
+            && ChainVerificationService::verifyChain($document, $logs, true) === null;
     }
 
     /**

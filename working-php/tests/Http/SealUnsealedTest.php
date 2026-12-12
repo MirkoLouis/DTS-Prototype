@@ -22,6 +22,7 @@ use Tests\TestCase;
 class SealUnsealedTest extends TestCase
 {
     private const BULK_URL = '/system-health/seal-unsealed';
+    private const REVIEW_URL = '/system-health/seal-review';
 
     /**
      * Start without an audit log, checkpoints, check results or queued jobs.
@@ -31,6 +32,7 @@ class SealUnsealedTest extends TestCase
         parent::setUp();
         @unlink(SystemAuditService::path());
         @unlink(IntegrityCheckJob::sealablePath());
+        @unlink(IntegrityCheckJob::reviewPath());
         @unlink(IntegrityCheckJob::resultPath());
         foreach (glob(ChainCheckpointJob::directory() . '/*') ?: [] as $file) {
             unlink($file);
@@ -110,7 +112,8 @@ class SealUnsealedTest extends TestCase
         $this->assertSame(403, $client->post(self::BULK_URL, ['check_id' => $checkId, 'pin' => TestDatabase::PIN])['status']);
         // The client takes the CSRF token from the last page, so load one between the posts
         $client->get('/');
-        $this->assertSame(403, $client->post('/system-health/seal-document/' . $stripped['tracking_code'], ['pin' => TestDatabase::PIN])['status']);
+        $this->assertSame(403, $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'all', 'pin' => TestDatabase::PIN])['status']);
+        $this->assertSame(403, $client->get('/api/system-health/review-documents?check_id=' . $checkId)['status']);
         $this->assertSame([], $this->queuedSealJobs());
         $this->assertSame(0, $this->sealedEntries((int) $stripped['id']));
     }
@@ -164,62 +167,17 @@ class SealUnsealedTest extends TestCase
     }
 
     /**
-     * A review document is sealed on its own with the PIN, and the sealing is recorded with its source.
-     */
-    public function test_review_document_is_sealed_with_the_pin(): void
-    {
-        [, $stripped, ] = $this->checkWithBothGroups();
-        $client = $this->admin();
-        $url = '/system-health/seal-document/' . $stripped['tracking_code'];
-
-        $client->post($url, ['pin' => '000000']);
-        $client->get('/system-overview');
-        $this->assertSame(0, $this->sealedEntries((int) $stripped['id']));
-
-        $response = $client->post($url, ['pin' => TestDatabase::PIN]);
-        $this->assertSame(302, $response['status']);
-        $entries = (int) Database::getInstance()->query('SELECT COUNT(*) FROM document_logs WHERE document_id = :id', [':id' => $stripped['id']])->fetchColumn();
-        $this->assertSame($entries, $this->sealedEntries((int) $stripped['id']));
-
-        $entries = array_map(fn ($line) => json_decode($line, true), file(SystemAuditService::path(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES));
-        $written = array_values(array_filter($entries, fn ($entry) => $entry['event'] === 'chain_seals_written'));
-        $this->assertCount(1, $written);
-        $this->assertSame('system_overview_review', $written[0]['data']['source']);
-        $this->assertSame($stripped['tracking_code'], $written[0]['data']['tracking_code']);
-        $this->assertSame($this->fx['users']['admin'], $written[0]['data']['user_id']);
-    }
-
-    /**
-     * A document whose chain does not verify is refused with the reason, even with the PIN.
-     */
-    public function test_refused_document_is_not_sealed(): void
-    {
-        $document = Fixtures::submit();
-        $db = Database::getInstance();
-        $db->query('UPDATE document_logs SET seal = NULL WHERE document_id = :id', [':id' => $document['id']]);
-        $db->query('UPDATE documents SET chain_seal = NULL WHERE id = :id', [':id' => $document['id']]);
-        $db->query("UPDATE documents SET title = 'edited' WHERE id = :id", [':id' => $document['id']]);
-        $client = $this->admin();
-
-        $client->post('/system-health/seal-document/' . $document['tracking_code'], ['pin' => TestDatabase::PIN]);
-
-        $this->assertSame('', $this->chainSeal((int) $document['id']));
-        $this->assertStringContainsString('was not sealed', $client->get('/system-overview')['body']);
-    }
-
-    /**
      * The overview shows the groups, the bulk form for the newest check, and a form per review document.
      */
     public function test_overview_shows_the_groups_and_forms(): void
     {
-        [, $stripped, $checkId] = $this->checkWithBothGroups();
+        [, , $checkId] = $this->checkWithBothGroups();
 
         $body = $this->admin()->get('/system-overview')['body'];
 
         $this->assertMatchesRegularExpression('/action="\/system-health\/seal-unsealed"[^>]*class="[^"]*sign-action/', $body);
         $this->assertStringContainsString('value="' . $checkId . '"', $body);
         $this->assertStringContainsString('Seal 1 document', $body);
-        $this->assertStringContainsString('action="/system-health/seal-document/' . $stripped['tracking_code'] . '"', $body);
     }
 
     /**
@@ -248,5 +206,79 @@ class SealUnsealedTest extends TestCase
 
         $this->assertSame([], $this->queuedSealJobs());
         $this->assertStringContainsString('The newest Integrity Check found nothing to seal.', $client->get('/system-overview')['body']);
+    }
+
+    /**
+     * Review documents come 25 to a page with their reasons; a stale check gets 409.
+     */
+    public function test_review_documents_are_paged(): void
+    {
+        $db = Database::getInstance();
+        sleep(1);
+        SystemAuditService::record(ChainSealService::SEALED_EVENT, ['database' => (string) Config::get('database', 'dbname')]);
+        for ($i = 0; $i < 30; $i++) {
+            $document = Fixtures::submit();
+            $db->query('UPDATE document_logs SET seal = NULL WHERE document_id = :id', [':id' => $document['id']]);
+        }
+        $checkId = IntegrityAudit::run($this->fx['users']['admin'])['sealing']['check_id'];
+        $client = $this->admin();
+
+        $first = json_decode($client->get('/api/system-health/review-documents?check_id=' . $checkId . '&page=1')['body'], true);
+        $second = json_decode($client->get('/api/system-health/review-documents?check_id=' . $checkId . '&page=2')['body'], true);
+        $beyond = json_decode($client->get('/api/system-health/review-documents?check_id=' . $checkId . '&page=99')['body'], true);
+
+        $this->assertSame([30, 1, 25, 25], [$first['total'], $first['page'], $first['per_page'], count($first['documents'])]);
+        $this->assertSame([2, 5], [$second['page'], count($second['documents'])]);
+        $this->assertSame(2, $beyond['page']);
+        $this->assertSame(['id', 'tracking_code', 'reason'], array_keys($first['documents'][0]));
+        $this->assertSame('partly sealed: a seal may have been removed', $first['documents'][0]['reason']);
+        $this->assertSame(409, $client->get('/api/system-health/review-documents?check_id=not-' . $checkId)['status']);
+    }
+
+    /**
+     * Selected review documents are queued in one job; an id not on the check's review list is dropped.
+     */
+    public function test_seal_review_queues_selected_ids_and_drops_forged_ones(): void
+    {
+        [$old, $stripped, $checkId] = $this->checkWithBothGroups();
+        $client = $this->admin();
+
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => [(int) $stripped['id'], (int) $old['id'], 999999], 'pin' => TestDatabase::PIN]);
+
+        $jobs = $this->queuedSealJobs();
+        $this->assertCount(1, $jobs);
+        $this->assertSame([$checkId, $this->fx['users']['admin'], 'review', [(int) $stripped['id']]], $jobs[0]['data']);
+        $this->assertStringNotContainsString(TestDatabase::PIN, json_encode($jobs[0]));
+    }
+
+    /**
+     * "Select all" is resolved on the server from the check's full review list.
+     */
+    public function test_seal_review_all_queues_every_review_document(): void
+    {
+        [, $stripped, $checkId] = $this->checkWithBothGroups();
+        $client = $this->admin();
+
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'all', 'pin' => TestDatabase::PIN]);
+
+        $this->assertSame([$checkId, $this->fx['users']['admin'], 'review', [(int) $stripped['id']]], $this->queuedSealJobs()[0]['data']);
+    }
+
+    /**
+     * No PIN, an empty selection, or a stale check queues nothing.
+     */
+    public function test_seal_review_refusals_queue_nothing(): void
+    {
+        [, $stripped, $checkId] = $this->checkWithBothGroups();
+        $client = $this->admin();
+
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => [(int) $stripped['id']]]);
+        $client->get('/system-overview');
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => [999999], 'pin' => TestDatabase::PIN]);
+        $this->assertStringContainsString('Select at least one document to seal.', $client->get('/system-overview')['body']);
+        $client->post(self::REVIEW_URL, ['check_id' => 'not-' . $checkId, 'scope' => 'all', 'pin' => TestDatabase::PIN]);
+        $this->assertStringContainsString('The integrity check result is out of date.', $client->get('/system-overview')['body']);
+
+        $this->assertSame([], $this->queuedSealJobs());
     }
 }

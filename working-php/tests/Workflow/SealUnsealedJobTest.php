@@ -36,6 +36,7 @@ class SealUnsealedJobTest extends TestCase
         parent::setUp();
         @unlink(SystemAuditService::path());
         @unlink(IntegrityCheckJob::sealablePath());
+        @unlink(IntegrityCheckJob::reviewPath());
         foreach (glob(ChainCheckpointJob::directory() . '/*') ?: [] as $file) {
             unlink($file);
         }
@@ -207,5 +208,34 @@ class SealUnsealedJobTest extends TestCase
             $this->assertSame('Sealing failed', $notification['title']);
             $this->assertStringContainsString('Nothing after the failed batch was sealed', $notification['message']);
         }
+    }
+
+    /**
+     * Review mode seals the selected review documents, skipping one that no longer verifies and ids not on the list.
+     */
+    public function test_review_mode_seals_selected_review_documents(): void
+    {
+        $db = Database::getInstance();
+        $adminId = $this->fx['users']['admin'];
+        $first = Fixtures::submit();
+        $second = Fixtures::submit();
+        $outside = Fixtures::submit();
+        // Partly sealed: entry seals stripped, chain seals kept -> review
+        $db->query('UPDATE document_logs SET seal = NULL WHERE document_id IN (:a, :b)', [':a' => $first['id'], ':b' => $second['id']]);
+        $checkId = IntegrityAudit::run($adminId)['sealing']['check_id'];
+        // Changed since the check: no longer verifies
+        $db->query("UPDATE documents SET title = 'edited after the check' WHERE id = :id", [':id' => $second['id']]);
+
+        (new SealUnsealedJob($checkId, $adminId, 'review', [(int) $first['id'], (int) $second['id'], (int) $outside['id']]))->handle();
+
+        $sealed = fn (int $id) => (int) $db->query("SELECT COUNT(*) FROM document_logs WHERE document_id = :id AND (seal IS NULL OR seal = '')", [':id' => $id])->fetchColumn() === 0;
+        $this->assertTrue($sealed((int) $first['id']));
+        $this->assertFalse($sealed((int) $second['id']));
+        $entry = $this->lastAudit('chain_seals_written');
+        $this->assertSame('system_overview_review', $entry['data']['source']);
+        $this->assertSame([(int) $first['id'], (int) $second['id']], $entry['data']['document_ids']);
+        $this->assertSame(1, $entry['data']['documents_sealed']);
+        $this->assertSame(1, $entry['data']['skipped']);
+        $this->assertStringContainsString('1 document(s) sealed, 1 skipped (changed or no longer verifiable)', $this->lastNotification($adminId)['message']);
     }
 }

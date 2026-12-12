@@ -40,11 +40,6 @@ $csrfToken = htmlspecialchars($_SESSION['csrf_token'] ?? '');
             <?php foreach ($sealing['review_tracking_codes'] as $code): ?>
                 <li class="flex items-center justify-between gap-2">
                     <span class="font-mono"><?= htmlspecialchars((string) $code) ?></span>
-                    <form action="/system-health/seal-document/<?= htmlspecialchars(rawurlencode((string) $code)) ?>" method="POST" class="sign-action" data-message="Enter your Security PIN to seal <?= htmlspecialchars((string) $code) ?>.">
-                        <input type="hidden" name="csrf_token" value="<?= $csrfToken ?>">
-                        <input type="hidden" name="pin" class="sign-pin-input">
-                        <button type="submit" class="px-2 py-1 text-xs font-semibold rounded border border-accent-1 text-accent-1 hover:bg-accent-1 hover:text-white focus:outline-none focus:ring-2 focus:ring-accent-1">Seal</button>
-                    </form>
                 </li>
             <?php endforeach; ?>
         </ul>

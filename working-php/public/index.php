@@ -192,7 +192,11 @@ $router->post('/system-health/seal-unsealed', [App\Modules\Integrity\SealUnseale
     App\Common\Middleware\AuthMiddleware::class,
     App\Common\Guards\RoleGuard::class . ':admin'
 ]);
-$router->post('/system-health/seal-document/(?P<trackingCode>[A-Za-z0-9\-]+)', [App\Modules\Integrity\SealUnsealedController::class, 'sealDocument'], [
+$router->post('/system-health/seal-review', [App\Modules\Integrity\SealUnsealedController::class, 'sealReview'], [
+    App\Common\Middleware\AuthMiddleware::class,
+    App\Common\Guards\RoleGuard::class . ':admin'
+]);
+$router->get('/api/system-health/review-documents', [App\Modules\Integrity\SealUnsealedController::class, 'reviewDocuments'], [
     App\Common\Middleware\AuthMiddleware::class,
     App\Common\Guards\RoleGuard::class . ':admin'
 ]);
