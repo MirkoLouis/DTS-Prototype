@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-12
+
+**Version:** 2.7.16
+
+### Fixed
+- The seeders (`fast-seed.php`, `import-legacy.php`) sealed nothing when the system audit log already recorded the database as sealed, for example on a reseed after the first sealing. `sealExisting()` then lists every missing seal for review instead of sealing it, so the next integrity check reported every seeded entry as an invalid entry seal and every document as a chain seal mismatch (seen on 2026-12-12: 633,245 and 100,000 on `deped_dts`, repaired with `php scripts/seal-chains.php --seal-missing-on-sealed-database --database=deped_dts`). Both seeders now call `ChainSealService::sealFreshlySeeded()`, which allows missing seals (the seeder has just truncated the tables and written every chain itself) and stops with an error if anything is left unsealed.
+
+### Tests
+- `test:seal-freshly-seeded` and `test:seeder-sealed-database`.
+
 ## 2026-11-18
 
 **Version:** 2.7.15

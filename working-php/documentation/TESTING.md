@@ -142,6 +142,8 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:integrity-audit-log` | The integrity check verifies the system audit log; System Overview shows it intact or names the altered lines. |
 | `test:worker-watchdog` | The dev worker watchdog finds the worker process, also after its re-exec. |
 | `test:seeder-duplicate-retry` | The fast seeder recovers from duplicate tracking codes, ignores the test override outside testing, and does not touch real sessions or the response cache. |
+| `test:seal-freshly-seeded` | Seeded data is sealed even when the system audit log already records the database as sealed; nothing is left unsealed. |
+| `test:seeder-sealed-database` | A second run of the fast seeder, on a database the first run recorded as sealed, still seals every entry and document. |
 | `test:cache-middleware-write` | The response cache writes atomically and treats empty or unreadable files as a miss. |
 
 *Performance*
