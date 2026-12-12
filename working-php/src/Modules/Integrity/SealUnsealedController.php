@@ -50,7 +50,8 @@ class SealUnsealedController
     {
         header('Content-Type: application/json');
         $checkId = is_string($_GET['check_id'] ?? null) ? $_GET['check_id'] : '';
-        $documents = $checkId === '' ? null : $this->newestCheckReviewDocuments($checkId);
+        // Documents already queued for sealing are not offered again
+        $documents = $checkId === '' ? null : ReviewList::visible($checkId);
         if ($documents === null) {
             http_response_code(409);
             echo json_encode(['error' => 'The integrity check result is out of date. Run the Integrity Check again.']);
@@ -84,12 +85,12 @@ class SealUnsealedController
         if ($refusal !== null) {
             $this->back('error', $refusal);
         }
-        $documents = $checkId === '' ? null : $this->newestCheckReviewDocuments($checkId);
+        $documents = $checkId === '' ? null : ReviewList::visible($checkId);
         if ($documents === null) {
             $this->back('error', 'The integrity check result is out of date. Run the Integrity Check again.');
         }
 
-        // Only ids on this check's review list are kept: "all" and the selection are both resolved here, never trusted from the form
+        // Only ids on this check's review list that are not already queued are kept: "all" and the selection are both resolved here, never trusted from the form
         $reviewIds = array_map(fn (array $row) => (int) $row[0], $documents);
         if (($_POST['scope'] ?? '') === 'all') {
             $ids = $reviewIds;
@@ -103,22 +104,17 @@ class SealUnsealedController
             $this->back('error', 'Select at least one document to seal.');
         }
 
-        (new QueueService())->dispatch(SealUnsealedJob::class, [$checkId, $userId, SealUnsealedJob::MODE_REVIEW, $ids]);
-        $this->back('success', 'Sealing ' . count($ids) . ' review document(s) started. You will be notified when it finishes.');
-    }
-
-    /**
-     * The review documents ([id, tracking code, reason]) of the given check, or null when it is not the newest check.
-     */
-    private function newestCheckReviewDocuments(string $checkId): ?array
-    {
-        $path = IntegrityCheckJob::reviewPath();
-        $list = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
-        if (!is_array($list) || ($list['check_id'] ?? null) !== $checkId) {
-            return null;
+        // Hidden from the list until the job ends: sealed ones leave it, the rest come back
+        if (!ReviewList::markPending($checkId, $ids)) {
+            $this->back('error', 'The integrity check result is out of date. Run the Integrity Check again.');
         }
-
-        return (array) ($list['documents'] ?? []);
+        try {
+            (new QueueService())->dispatch(SealUnsealedJob::class, [$checkId, $userId, SealUnsealedJob::MODE_REVIEW, $ids]);
+        } catch (\Throwable $e) {
+            ReviewList::settle($checkId, $ids, []);
+            throw $e;
+        }
+        $this->back('success', 'Sealing ' . count($ids) . ' review document(s) started. You will be notified when it finishes.');
     }
 
     /**

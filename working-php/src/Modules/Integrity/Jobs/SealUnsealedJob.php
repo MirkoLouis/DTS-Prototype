@@ -5,6 +5,7 @@ namespace App\Modules\Integrity\Jobs;
 use App\Common\Config\Config;
 use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\ChainVerificationService;
+use App\Modules\Integrity\ReviewList;
 use App\Modules\Integrity\UnsealedDocumentClassifier;
 use App\Modules\Notifications\NotificationService;
 use App\Modules\System\SystemAuditService;
@@ -44,19 +45,40 @@ class SealUnsealedJob
         }
 
         $review = $this->mode === self::MODE_REVIEW;
+        // Accepted documents (id => tracking code) and those that already carried every seal
+        $accepted = [];
+        $alreadySealed = [];
         try {
             $context = UnsealedDocumentClassifier::context();
             // Judged again on the rows sealIf locks, so what is accepted is exactly what gets sealed
-            $accept = $review
-                ? fn (array $document, array $logs): bool => self::stillVerifiable($document, $logs)
-                : fn (array $document, array $logs): bool => self::stillSealable($document, $logs, $context);
-            $stats = ChainSealService::sealIf($documentIds, $accept);
+            $stats = ChainSealService::sealIf($documentIds, function (array $document, array $logs) use ($review, $context, &$accepted, &$alreadySealed): bool {
+                if ($logs !== [] && !UnsealedDocumentClassifier::needsClassification($document, $logs)) {
+                    $alreadySealed[] = (int) $document['id'];
+                    return false;
+                }
+                $ok = $review ? self::stillVerifiable($document, $logs) : self::stillSealable($document, $logs, $context);
+                if ($ok) {
+                    $accepted[(int) $document['id']] = $document['tracking_code'];
+                }
+
+                return $ok;
+            });
         } catch (\Throwable $e) {
-            // Batches already committed stay sealed; the queue lists the job under Failed Jobs, the requester hears it here
+            // Batches already committed stay sealed; the queue lists the job under Failed Jobs, the requester hears it here.
+            // Review documents go back to the list (a document that was sealed is no longer missing a seal at the next check).
+            if ($review) {
+                ReviewList::settle($this->checkId, $documentIds, []);
+            }
             $this->notify('Sealing failed', 'Sealing stopped with an error: ' . $e->getMessage() . '. Nothing after the failed batch was sealed. Run the Integrity Check again to see what is left.', 'error');
             throw $e;
         }
         $refusedCodes = array_column($stats['refused'], 0);
+        $skipped = $stats['skipped'] - count($alreadySealed);
+        if ($review) {
+            // Sealed now or before: they leave the list; skipped or refused ones come back
+            $sealedIds = array_keys(array_diff($accepted, $refusedCodes));
+            ReviewList::settle($this->checkId, $documentIds, array_merge($sealedIds, $alreadySealed));
+        }
 
         SystemAuditService::record('chain_seals_written', [
             'database' => (string) Config::get('database', 'dbname', ''),
@@ -65,15 +87,16 @@ class SealUnsealedJob
             'user_id' => $this->userId,
             'documents_sealed' => $stats['documents_sealed'],
             'entries_sealed' => $stats['entries_sealed'],
-            'skipped' => $stats['skipped'],
+            'skipped' => $skipped,
+            'already_sealed' => count($alreadySealed),
             'refused_documents' => $refusedCodes,
         ] + ($review ? ['document_ids' => $documentIds] : []));
 
         $refused = $refusedCodes === [] ? '' : ' Refused while sealing: ' . implode(', ', $refusedCodes) . '.';
         $this->notify(
             'Sealing finished',
-            "{$stats['documents_sealed']} document(s) sealed, {$stats['skipped']} skipped (" . ($review ? 'changed or no longer verifiable' : 'changed since the check') . ").{$refused} Run the Integrity Check again to confirm.",
-            $stats['skipped'] > 0 || $refusedCodes !== [] ? 'warning' : 'success'
+            "{$stats['documents_sealed']} document(s) sealed, " . count($alreadySealed) . " already sealed, {$skipped} skipped (" . ($review ? 'changed or no longer verifiable' : 'changed since the check') . ").{$refused} Run the Integrity Check again to confirm.",
+            $skipped > 0 || $refusedCodes !== [] ? 'warning' : 'success'
         );
     }
 
@@ -92,9 +115,8 @@ class SealUnsealedJob
             return array_map('intval', (array) ($list['document_ids'] ?? []));
         }
 
-        $reviewIds = array_map(fn ($row) => (int) $row[0], (array) ($list['documents'] ?? []));
-
-        return array_values(array_intersect($reviewIds, array_map('intval', $this->selectedIds)));
+        // Pending ids included: the request marked this job's documents pending
+        return array_values(array_intersect(ReviewList::allIds($this->checkId) ?? [], array_map('intval', $this->selectedIds)));
     }
 
     /**

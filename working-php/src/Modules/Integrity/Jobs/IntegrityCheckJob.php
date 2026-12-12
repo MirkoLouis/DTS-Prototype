@@ -34,7 +34,8 @@ class IntegrityCheckJob
     }
 
     /**
-     * File listing every review document of the newest check as [id, tracking code, reason], with that check's id.
+     * File listing every review document of the newest check as [id, tracking code, reason], with that check's id
+     * and the ids a seal job is working on (see ReviewList, which owns its format).
      */
     public static function reviewPath(): string
     {
@@ -318,7 +319,7 @@ class IntegrityCheckJob
             file_put_contents(self::resultPath(), json_encode($results));
             // Replaced by every check, so a seal request can only act on the newest check's list
             file_put_contents(self::sealablePath(), json_encode(['check_id' => $this->integrityCheckId, 'document_ids' => $sealableDocumentIds]));
-            file_put_contents(self::reviewPath(), json_encode(['check_id' => $this->integrityCheckId, 'documents' => $reviewDocuments]));
+            \App\Modules\Integrity\ReviewList::write($this->integrityCheckId, $reviewDocuments);
 
             $db->query("UPDATE integrity_checks SET status = 'completed', progress = 100, results = :res, updated_at = NOW() WHERE id = :id", [
                 'res' => json_encode($results),

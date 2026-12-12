@@ -305,4 +305,25 @@ class SealUnsealedTest extends TestCase
         $this->assertCount(1, $jobs);
         $this->assertSame([(int) $stripped['id']], $jobs[0]['data'][3]);
     }
+
+    /**
+     * Queued review documents leave the list and the count at once, so they cannot be queued a second time.
+     */
+    public function test_queued_review_documents_leave_the_list(): void
+    {
+        [, $stripped, $checkId] = $this->checkWithBothGroups();
+        $client = $this->admin();
+
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => (string) $stripped['id'], 'pin' => TestDatabase::PIN]);
+        $page = json_decode($client->get('/api/system-health/review-documents?check_id=' . $checkId)['body'], true);
+        $this->assertSame(0, $page['total']);
+        $this->assertSame([], $page['documents']);
+        $this->assertStringNotContainsString('id="open-review-modal"', $client->get('/system-overview')['body']);
+
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => (string) $stripped['id'], 'pin' => TestDatabase::PIN]);
+        $client->get('/system-overview');
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'all', 'pin' => TestDatabase::PIN]);
+
+        $this->assertCount(1, $this->queuedSealJobs());
+    }
 }

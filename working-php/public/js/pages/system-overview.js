@@ -324,6 +324,7 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
         const prevButton = document.getElementById('review-prev');
         const nextButton = document.getElementById('review-next');
         const pageLabel = document.getElementById('review-page-label');
+        const totalText = document.getElementById('review-total');
         const form = document.getElementById('review-seal-form');
         const sealButton = document.getElementById('review-seal-btn');
         const checkId = openButton.dataset.checkId;
@@ -398,7 +399,8 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
                 tr.append(checkCell, codeCell, reasonCell);
                 return tr;
             }));
-            pageLabel.textContent = `Page ${state.page} of ${state.lastPage} (${state.total} documents)`;
+            pageLabel.textContent = `Page ${state.page} of ${state.lastPage}`;
+            totalText.textContent = `${state.total} ${state.total === 1 ? 'document needs' : 'documents need'} review.`;
             prevButton.disabled = state.page <= 1;
             nextButton.disabled = state.page >= state.lastPage;
             update();
@@ -431,13 +433,16 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
             form.elements.document_ids.value = state.all ? '' : [...state.selected].join(',');
         }
 
+        // Like a mail client: with anything on the page ticked (dash or tick), the header checkbox clears the page;
+        // with nothing ticked, it ticks the whole page. The browser's own toggle is ignored (a dash would become a tick).
         pageCheckbox.addEventListener('change', () => {
             if (state.all) {
                 state.all = false;
                 state.selected.clear();
             } else {
+                const anyOnPage = state.rows.some((row) => state.selected.has(row.id));
                 state.rows.forEach((row) => {
-                    if (pageCheckbox.checked) state.selected.add(row.id); else state.selected.delete(row.id);
+                    if (anyOnPage) state.selected.delete(row.id); else state.selected.add(row.id);
                 });
             }
             render();

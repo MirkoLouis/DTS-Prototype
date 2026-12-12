@@ -215,6 +215,15 @@ ob_start(); ?>
                                     <?php endif; ?>
 
                                     <?php // Documents with missing seals, sorted by the check, and the actions to seal them ?>
+                                    <?php
+                                    // Review documents queued for sealing (or sealed since the check) are no longer counted
+                                    if (!empty($integrityCheckResult['sealing'])) {
+                                        $liveReview = \App\Modules\Integrity\ReviewList::visible((string) $integrityCheckResult['sealing']['check_id']);
+                                        if ($liveReview !== null) {
+                                            $integrityCheckResult['sealing']['review'] = count($liveReview);
+                                        }
+                                    }
+                                    ?>
                                     <?php if (!empty($integrityCheckResult['sealing'])): ?>
                                         <?php $sealing = $integrityCheckResult['sealing']; require BASE_PATH . '/src/Views/partials/sealing-groups.php'; ?>
                                     <?php endif; ?>
@@ -438,6 +447,7 @@ if ((int) ($integrityCheckResult['sealing']['review'] ?? 0) > 0) {
     $modalSize = 7; // max-w-3xl
     $hideCloseButton = false;
     $modalContent = '
+    <p id="review-total" class="text-sm font-semibold text-gray-900 dark:text-white mb-1" aria-live="polite"></p>
     <p class="text-sm text-gray-600 dark:text-gray-300 mb-3">Partly sealed, written after the database was sealed, or behind the newest checkpoint. Open a document to look at it before sealing it; each chain is verified again before it is sealed.</p>
     <div id="review-select-banner" class="hidden mb-3 p-2 text-sm text-center bg-indigo-50 dark:bg-indigo-900/30 rounded" role="status">
         <span id="review-select-banner-text"></span>

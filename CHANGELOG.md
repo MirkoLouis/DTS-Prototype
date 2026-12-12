@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 **Version:** 2.7.20
 
 ### Added
-- **Needs-review modal** on System Overview. **Review N documents** pages through every review document of the newest Integrity Check (25 per page, with the reason and a link to the document; no longer capped at 1,000). Select rows, a whole page, or all of them, then **Seal selected** (Security PIN) queues one background job. The job keeps only ids on that check's review list (also for "select all", resolved on the server) and seals each on locked rows while its chain still verifies; recorded as `chain_seals_written` with `source: system_overview_review`.
+- **Needs-review modal** on System Overview. **Review N documents** pages through every review document of the newest Integrity Check (25 per page, with the reason and a link to the document; no longer capped at 1,000). Select rows, a whole page, or all of them, then **Seal selected** (Security PIN) queues one background job. The job keeps only ids on that check's review list (also for "select all", resolved on the server) and seals each on locked rows while its chain still verifies; recorded as `chain_seals_written` with `source: system_overview_review`. Queued documents leave the list and the count at once; when the job ends, sealed ones stay off it and skipped ones (or all, if the job fails) come back. The finished notification counts already-sealed documents apart from skipped ones.
 
 ### Changed
 - `QueueService::dispatch()` queues every background job (integrity check, report, backup, restore, sealing) instead of five copies of the same insert, and refuses an unknown job class.

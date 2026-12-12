@@ -9,6 +9,7 @@ use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\Jobs\ChainCheckpointJob;
 use App\Modules\Integrity\Jobs\IntegrityCheckJob;
 use App\Modules\Integrity\Jobs\SealUnsealedJob;
+use App\Modules\Integrity\ReviewList;
 use App\Modules\System\SystemAuditService;
 use Tests\Support\Fixtures;
 use Tests\Support\IntegrityAudit;
@@ -113,7 +114,7 @@ class SealUnsealedJobTest extends TestCase
         $this->assertSame(1, $entry['data']['skipped']);
         $notification = $this->lastNotification($adminId);
         $this->assertSame('Sealing finished', $notification['title']);
-        $this->assertStringContainsString('1 document(s) sealed, 1 skipped', $notification['message']);
+        $this->assertStringContainsString('1 document(s) sealed, 0 already sealed, 1 skipped', $notification['message']);
 
         // The sealed document now passes a fresh check
         $after = IntegrityAudit::run($adminId);
@@ -240,7 +241,7 @@ class SealUnsealedJobTest extends TestCase
         $this->assertSame([(int) $first['id'], (int) $second['id']], $entry['data']['document_ids']);
         $this->assertSame(1, $entry['data']['documents_sealed']);
         $this->assertSame(1, $entry['data']['skipped']);
-        $this->assertStringContainsString('1 document(s) sealed, 1 skipped (changed or no longer verifiable)', $this->lastNotification($adminId)['message']);
+        $this->assertStringContainsString('1 document(s) sealed, 0 already sealed, 1 skipped (changed or no longer verifiable)', $this->lastNotification($adminId)['message']);
     }
 
     /**
@@ -259,5 +260,67 @@ class SealUnsealedJobTest extends TestCase
         $this->assertSame(0, (int) $db->query("SELECT COUNT(*) FROM document_logs WHERE document_id = :id AND seal IS NOT NULL AND seal <> ''", [':id' => $document['id']])->fetchColumn());
         $this->assertNull($this->lastAudit('chain_seals_written'));
         $this->assertStringContainsString('Run the Integrity Check again', $this->lastNotification($adminId)['message']);
+    }
+
+    /**
+     * Two partly sealed documents in review, a check, and both marked pending as the request does; returns them and the check id.
+     */
+    private function twoPendingReviewDocuments(): array
+    {
+        $db = Database::getInstance();
+        $first = Fixtures::submit();
+        $second = Fixtures::submit();
+        $db->query('UPDATE document_logs SET seal = NULL WHERE document_id IN (:a, :b)', [':a' => $first['id'], ':b' => $second['id']]);
+        $checkId = IntegrityAudit::run($this->fx['users']['admin'])['sealing']['check_id'];
+        $this->assertTrue(ReviewList::markPending($checkId, [(int) $first['id'], (int) $second['id']]));
+        $this->assertSame([], ReviewList::visible($checkId));
+
+        return [$first, $second, $checkId];
+    }
+
+    /**
+     * When the job ends, sealed documents leave the list and skipped ones come back.
+     */
+    public function test_review_mode_settles_the_list(): void
+    {
+        [$first, $second, $checkId] = $this->twoPendingReviewDocuments();
+        Database::getInstance()->query("UPDATE documents SET title = 'edited after the check' WHERE id = :id", [':id' => $second['id']]);
+
+        (new SealUnsealedJob($checkId, $this->fx['users']['admin'], SealUnsealedJob::MODE_REVIEW, [(int) $first['id'], (int) $second['id']]))->handle();
+
+        $this->assertSame([(int) $second['id']], array_column(ReviewList::visible($checkId), 0));
+        $this->assertSame([(int) $second['id']], ReviewList::allIds($checkId));
+    }
+
+    /**
+     * A document sealed by an earlier job is reported as already sealed, not as changed, and leaves the list.
+     */
+    public function test_review_mode_reports_already_sealed_documents(): void
+    {
+        [$first, $second, $checkId] = $this->twoPendingReviewDocuments();
+        $adminId = $this->fx['users']['admin'];
+        ChainSealService::sealExisting(false, [(int) $first['id']], true, true);
+
+        (new SealUnsealedJob($checkId, $adminId, SealUnsealedJob::MODE_REVIEW, [(int) $first['id'], (int) $second['id']]))->handle();
+
+        $this->assertStringContainsString('1 document(s) sealed, 1 already sealed, 0 skipped', $this->lastNotification($adminId)['message']);
+        $this->assertSame(1, $this->lastAudit('chain_seals_written')['data']['already_sealed']);
+        $this->assertSame([], ReviewList::allIds($checkId));
+    }
+
+    /**
+     * A job that fails gives its documents back to the list.
+     */
+    public function test_failed_review_job_returns_its_documents(): void
+    {
+        [$first, $second, $checkId] = $this->twoPendingReviewDocuments();
+        putenv(IntegrityKey::TEST_OVERRIDE_VARIABLE . '=' . IntegrityKey::TEST_NO_KEY);
+
+        try {
+            (new SealUnsealedJob($checkId, $this->fx['users']['admin'], SealUnsealedJob::MODE_REVIEW, [(int) $first['id'], (int) $second['id']]))->handle();
+            $this->fail('The job must fail without the key.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame([(int) $first['id'], (int) $second['id']], array_column(ReviewList::visible($checkId), 0));
+        }
     }
 }
