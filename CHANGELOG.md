@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## 2026-12-12
 
+**Version:** 2.7.18
+
+### Added
+- **Export chain heads** on System Overview (Admin Utilities). After the Security PIN, the admin downloads `chain-heads-<date_time>.zip`: a fresh signed checkpoint (also kept in `storage/checkpoints/`), `system-public-key.txt`, a copy of the system audit log and `README.txt` with a PHP + sodium snippet that checks the root and the Ed25519 signature on another machine. Kept off the server, an export proves later deletions or rollbacks of log entries, even by someone who holds the integrity key. Each export is recorded as `chain_heads_exported` (before the zip is built, so the exported log contains it). SECURITY_BASELINES section 5 and the admin manual now point to the button instead of copying files by hand.
+
+### Tests
+- `test:chain-head-export-service` and `test:chain-head-export`.
+
+## 2026-12-12
+
 **Version:** 2.7.17
 
 ### Fixed
