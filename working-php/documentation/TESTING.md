@@ -148,6 +148,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:chain-head-export` | Export chain heads on System Overview is admin only, needs the Security PIN, records the export, serves the zip and leaves no temporary file. |
 | `test:chain-checkpoint-heads` | The newest checkpoint's heads are returned only when the file still verifies; none without a checkpoint. |
 | `test:unsealed-document-classifier` | Documents with missing seals are sorted into expected, expected with checkpoint, review and refused by their evidence (cutoff, partial seals, rollback, restore). |
+| `test:integrity-check-sealing-groups` | The Integrity Check sorts documents with missing seals into groups and lists only the bulk-sealable ones, under the check's id; nothing without the key. |
 | `test:cache-middleware-write` | The response cache writes atomically and treats empty or unreadable files as a miss. |
 
 *Performance*

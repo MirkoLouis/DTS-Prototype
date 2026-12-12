@@ -5,6 +5,7 @@ namespace App\Modules\Integrity\Jobs;
 use App\Common\Database\Database;
 use App\Common\Security\IntegrityKey;
 use App\Modules\Integrity\ChainSealService;
+use App\Modules\Integrity\UnsealedDocumentClassifier;
 use App\Modules\Integrity\ChainVerificationService;
 use App\Modules\Integrity\DigitalSignatureService;
 use App\Modules\Integrity\HashChainService;
@@ -22,6 +23,14 @@ class IntegrityCheckJob
     public function __construct(string $integrityCheckId)
     {
         $this->integrityCheckId = $integrityCheckId;
+    }
+
+    /**
+     * File listing the newest check's bulk-sealable document ids and that check's id (next to the result file).
+     */
+    public static function sealablePath(): string
+    {
+        return dirname(self::resultPath()) . '/integrity-sealable.json';
     }
 
     // File that caches the latest audit result for the System Health pages.
@@ -73,6 +82,13 @@ class IntegrityCheckJob
             // Whether v1 chain seals are still accepted (decided once from the audit log) and how many documents are still on them
             $upgradeState = $sealConfigured ? ChainSealService::upgradeState() : ChainSealService::UPGRADE_PENDING;
             $oldVersionChainSealsCount = 0;
+
+            // Documents with missing seals sorted by their evidence; only without a key is nothing sorted (nothing could be sealed)
+            $sealingContext = $sealConfigured ? UnsealedDocumentClassifier::context() : null;
+            $sealingCounts = array_fill_keys([UnsealedDocumentClassifier::EXPECTED, UnsealedDocumentClassifier::EXPECTED_CHECKPOINT, UnsealedDocumentClassifier::REVIEW, UnsealedDocumentClassifier::REFUSED], 0);
+            $sealableDocumentIds = [];
+            $reviewTrackingCodes = [];
+            $refusedDocuments = [];
 
             $processedDocs = 0;
             $processedLogs = 0;
@@ -181,6 +197,20 @@ class IntegrityCheckJob
                             }
                         }
 
+                        // Step 2d: a document with a missing seal is sorted into a sealing group
+                        if ($sealingContext !== null && UnsealedDocumentClassifier::needsClassification($documentData, $docLogs)) {
+                            $problem = ChainVerificationService::verifyChain($documentData, $docLogs, true);
+                            $classification = UnsealedDocumentClassifier::classify($documentData, $docLogs, $problem, $sealingContext);
+                            $sealingCounts[$classification['group']]++;
+                            if (in_array($classification['group'], UnsealedDocumentClassifier::SEALABLE, true)) {
+                                $sealableDocumentIds[] = (int) $docId;
+                            } elseif ($classification['group'] === UnsealedDocumentClassifier::REVIEW && count($reviewTrackingCodes) < self::MAX_TRACKED_MISMATCHES) {
+                                $reviewTrackingCodes[] = $documentData['tracking_code'];
+                            } elseif ($classification['group'] === UnsealedDocumentClassifier::REFUSED && count($refusedDocuments) < self::MAX_TRACKED_MISMATCHES) {
+                                $refusedDocuments[] = [$documentData['tracking_code'], $classification['reason']];
+                            }
+                        }
+
                         // Step 3: Compare the current live state against its last cryptographically sealed state
                         if ($latestStateHash) {
                             $currentStateHash = \App\Modules\Integrity\HashChainService::calculateStateHash($documentData);
@@ -256,12 +286,25 @@ class IntegrityCheckJob
                 'chain_seals_upgraded' => $upgradeState === ChainSealService::UPGRADE_RECORDED,
                 // The system audit log lives outside the database, so the audit checks it too
                 'audit_log' => \App\Modules\System\SystemAuditService::verify(),
+                // Documents with missing seals by group (null without a key); the bulk-sealable ids go to sealablePath()
+                'sealing' => $sealingContext === null ? null : [
+                    'check_id' => $this->integrityCheckId,
+                    'cutoff' => $sealingContext['cutoff'],
+                    'expected' => $sealingCounts[UnsealedDocumentClassifier::EXPECTED],
+                    'expected_checkpoint' => $sealingCounts[UnsealedDocumentClassifier::EXPECTED_CHECKPOINT],
+                    'review' => $sealingCounts[UnsealedDocumentClassifier::REVIEW],
+                    'refused' => $sealingCounts[UnsealedDocumentClassifier::REFUSED],
+                    'review_tracking_codes' => $reviewTrackingCodes,
+                    'refused_documents' => $refusedDocuments,
+                ],
             ];
 
             if (!is_dir(dirname(self::resultPath()))) {
                 mkdir(dirname(self::resultPath()), 0777, true);
             }
             file_put_contents(self::resultPath(), json_encode($results));
+            // Replaced by every check, so a seal request can only act on the newest check's list
+            file_put_contents(self::sealablePath(), json_encode(['check_id' => $this->integrityCheckId, 'document_ids' => $sealableDocumentIds]));
 
             $db->query("UPDATE integrity_checks SET status = 'completed', progress = 100, results = :res, updated_at = NOW() WHERE id = :id", [
                 'res' => json_encode($results),
