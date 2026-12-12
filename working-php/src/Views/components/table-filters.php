@@ -21,7 +21,9 @@ $filterConfig = $filterConfig ?? [];
 <form method="GET" action="" class="flex flex-row flex-wrap items-end gap-3 pb-4 border-b border-gray-200 dark:border-gray-700 w-full mb-6">
     <?php foreach ($filterConfig as $name => $config): ?>
         <?php 
-        $value = $_GET[$name] ?? ($config['type'] === 'select' ? 'all' : ''); 
+        // A non-string value (?name[]=x) falls back to the default instead of breaking htmlspecialchars()
+        $default = $config['type'] === 'select' ? 'all' : '';
+        $value = isset($_GET[$name]) && is_string($_GET[$name]) ? $_GET[$name] : $default;
         ?>
         <div class="flex-grow flex-shrink w-full md:w-auto" style="flex-basis: auto; min-width: 120px;">
             <label for="<?= htmlspecialchars($name) ?>-filter" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">

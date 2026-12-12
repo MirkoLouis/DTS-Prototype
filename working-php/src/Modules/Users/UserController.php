@@ -17,9 +17,12 @@ class UserController
         $where = [];
         $params = [];
         
-        if (!empty($_GET['search'])) {
-            $where[] = "(name LIKE :search OR email LIKE :search)";
-            $params[':search'] = '%' . $_GET['search'] . '%';
+        // Native prepared statements (no emulation) cannot bind one named placeholder twice, so each column gets its own
+        $search = $_GET['search'] ?? '';
+        if (is_string($search) && $search !== '') {
+            $where[] = "(name LIKE :search_name OR email LIKE :search_email)";
+            $params[':search_name'] = '%' . $search . '%';
+            $params[':search_email'] = '%' . $search . '%';
         }
         
         // Narrow by role only for a real role; "all" and any other value list every role

@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## 2026-12-12
 
+**Version:** 2.7.17
+
+### Fixed
+- Searching on the Users page (`/users?search=…`) always failed with an internal server error. The query bound one named placeholder (`:search`) twice, which native prepared statements (`PDO::ATTR_EMULATE_PREPARES => false`) refuse with SQLSTATE HY093. Name and email now have their own placeholders.
+- A list filter given an array in the query string (for example `?search[]=x`) failed with an internal server error, because `components/table-filters.php` passed it to `htmlspecialchars()`. Non-string values now fall back to the filter's default; the users search ignores them too.
+
+### Tests
+- `test:user-list-filter` covers search, search with a role filter, and an array search value.
+
+## 2026-12-12
+
 **Version:** 2.7.16
 
 ### Fixed

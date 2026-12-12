@@ -50,4 +50,30 @@ class UserListFilterTest extends TestCase
         $this->assertSame(200, $response['status']);
         $this->assertStringContainsString('cash.unit', $response['body']);
     }
+
+    // A search narrows the list to matching accounts (name or username) instead of failing
+    public function test_search_narrows_the_list(): void
+    {
+        $response = $this->usersPage('?search=cash');
+        $this->assertSame(200, $response['status']);
+        $this->assertStringContainsString('cash.unit', $response['body']);
+        $this->assertStringNotContainsString('records.unit', $response['body']);
+    }
+
+    // A search combined with a role filter applies both
+    public function test_search_with_a_role_filter(): void
+    {
+        $response = $this->usersPage('?search=unit&role=officer');
+        $this->assertSame(200, $response['status']);
+        $this->assertStringContainsString('records.unit', $response['body']);
+        $this->assertStringNotContainsString('cash.unit', $response['body']);
+    }
+
+    // An array search value (?search[]=x) is ignored and never errors
+    public function test_array_search_value_is_ignored(): void
+    {
+        $response = $this->usersPage('?search[]=cash');
+        $this->assertSame(200, $response['status']);
+        $this->assertStringContainsString('records.unit', $response['body']);
+    }
 }
