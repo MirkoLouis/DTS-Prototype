@@ -126,6 +126,32 @@ class ChainHeadExportServiceTest extends TestCase
     }
 
     /**
+     * When the zip cannot be written the export throws, leaves no temporary file, and the request stays on record.
+     */
+    public function test_failed_zip_throws_and_leaves_no_file(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('root ignores directory permissions, so the write cannot be made to fail');
+        }
+        Fixtures::submit();
+        $directory = BackupService::temporaryRoot();
+        $before = glob($directory . '/chain-heads-*.zip') ?: [];
+        chmod($directory, 0555);
+        try {
+            ChainHeadExportService::export($this->fx['users']['admin']);
+            $this->fail('The export did not throw although the zip could not be written');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('The chain-head export could not be written.', $exception->getMessage());
+        } finally {
+            chmod($directory, 0777);
+        }
+
+        $this->assertSame($before, glob($directory . '/chain-heads-*.zip') ?: []);
+        $lines = file(SystemAuditService::path(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $this->assertSame(ChainHeadExportService::EVENT, json_decode(end($lines), true)['event']);
+    }
+
+    /**
      * A database without documents still exports a checkpoint that verifies.
      */
     public function test_empty_database_exports_and_verifies(): void

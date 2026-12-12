@@ -57,14 +57,23 @@ class ChainHeadExportService
      */
     private static function writeZip(string $zipPath, array $entries): void
     {
+        // ZipArchive only writes on close(), so an unwritable folder is refused up front instead of failing late
         $zip = new \ZipArchive();
-        $written = $zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true;
-        foreach ($entries as $name => $bytes) {
-            $written = $written && $zip->addFromString($name, $bytes);
+        if (!is_writable(dirname($zipPath)) || $zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            throw new \RuntimeException('The chain-head export could not be written.');
         }
-        $written = $written && $zip->close();
 
-        if (!$written || !is_file($zipPath)) {
+        $added = true;
+        foreach ($entries as $name => $bytes) {
+            $added = $added && $zip->addFromString($name, $bytes);
+        }
+        // Always close the archive: a failed add discards the pending entries first, so close() writes nothing partial
+        if (!$added) {
+            $zip->unchangeAll();
+        }
+        $closed = $zip->close();
+
+        if (!$added || !$closed || !is_file($zipPath)) {
             @unlink($zipPath);
             throw new \RuntimeException('The chain-head export could not be written.');
         }
