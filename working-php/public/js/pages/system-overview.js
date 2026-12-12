@@ -310,7 +310,6 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
     // "Select all" is sent as scope=all and resolved on the server from the check's review list.
     initReviewModal();
 
-    // Leaving the page: stop the integrity polling and pending reload, and release the chart
     function initReviewModal() {
         const modal = document.getElementById('review-modal');
         const openButton = document.getElementById('open-review-modal');
@@ -326,7 +325,6 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
         const nextButton = document.getElementById('review-next');
         const pageLabel = document.getElementById('review-page-label');
         const form = document.getElementById('review-seal-form');
-        const selectedInputs = document.getElementById('review-selected-inputs');
         const sealButton = document.getElementById('review-seal-btn');
         const checkId = openButton.dataset.checkId;
 
@@ -429,13 +427,8 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
             sealButton.textContent = `Seal selected (${count})`;
             sealButton.disabled = count === 0;
             form.elements.scope.value = state.all ? 'all' : 'selected';
-            selectedInputs.replaceChildren(...(state.all ? [] : [...state.selected].map((id) => {
-                const input = document.createElement('input');
-                input.type = 'hidden';
-                input.name = 'document_ids[]';
-                input.value = String(id);
-                return input;
-            })));
+            // One comma-separated field, so a large selection stays under PHP's max_input_vars
+            form.elements.document_ids.value = state.all ? '' : [...state.selected].join(',');
         }
 
         pageCheckbox.addEventListener('change', () => {
@@ -467,6 +460,7 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
         });
     }
 
+    // Leaving the page: stop the integrity polling and pending reload, and release the chart
     return function teardownSystemOverview() {
         stopPendingWork();
         dbPerformanceChart?.destroy();

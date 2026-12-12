@@ -73,6 +73,10 @@ class SealUnsealedJobTest extends TestCase
      */
     private function lastAudit(string $event): ?array
     {
+        // Nothing recorded at all: no log file yet
+        if (!is_file(SystemAuditService::path())) {
+            return null;
+        }
         $entries = array_map(fn ($line) => json_decode($line, true), file(SystemAuditService::path(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES));
         $matches = array_values(array_filter($entries, fn ($entry) => $entry['event'] === $event));
 
@@ -237,5 +241,23 @@ class SealUnsealedJobTest extends TestCase
         $this->assertSame(1, $entry['data']['documents_sealed']);
         $this->assertSame(1, $entry['data']['skipped']);
         $this->assertStringContainsString('1 document(s) sealed, 1 skipped (changed or no longer verifiable)', $this->lastNotification($adminId)['message']);
+    }
+
+    /**
+     * Review mode with a check id that is not the newest check's seals nothing and says so.
+     */
+    public function test_review_mode_with_a_stale_check_seals_nothing(): void
+    {
+        $db = Database::getInstance();
+        $adminId = $this->fx['users']['admin'];
+        $document = Fixtures::submit();
+        $db->query('UPDATE document_logs SET seal = NULL WHERE document_id = :id', [':id' => $document['id']]);
+        $checkId = IntegrityAudit::run($adminId)['sealing']['check_id'];
+
+        (new SealUnsealedJob('not-' . $checkId, $adminId, SealUnsealedJob::MODE_REVIEW, [(int) $document['id']]))->handle();
+
+        $this->assertSame(0, (int) $db->query("SELECT COUNT(*) FROM document_logs WHERE document_id = :id AND seal IS NOT NULL AND seal <> ''", [':id' => $document['id']])->fetchColumn());
+        $this->assertNull($this->lastAudit('chain_seals_written'));
+        $this->assertStringContainsString('Run the Integrity Check again', $this->lastNotification($adminId)['message']);
     }
 }

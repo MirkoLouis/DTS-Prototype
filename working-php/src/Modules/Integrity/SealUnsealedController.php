@@ -94,7 +94,9 @@ class SealUnsealedController
         if (($_POST['scope'] ?? '') === 'all') {
             $ids = $reviewIds;
         } else {
-            $posted = is_array($_POST['document_ids'] ?? null) ? array_map('intval', $_POST['document_ids']) : [];
+            // One comma-separated field: separate document_ids[] inputs would hit PHP's max_input_vars (1000) on a large
+            // selection and silently drop everything after it, the PIN included
+            $posted = is_string($_POST['document_ids'] ?? null) ? array_map('intval', explode(',', $_POST['document_ids'])) : [];
             $ids = array_values(array_intersect($reviewIds, $posted));
         }
         if ($ids === []) {

@@ -468,7 +468,7 @@ if ((int) ($integrityCheckResult['sealing']['review'] ?? 0) > 0) {
         <input type="hidden" name="csrf_token" value="' . htmlspecialchars($_SESSION['csrf_token'] ?? '') . '">
         <input type="hidden" name="check_id" value="' . htmlspecialchars((string) $integrityCheckResult['sealing']['check_id']) . '">
         <input type="hidden" name="scope" value="selected">
-        <div id="review-selected-inputs" hidden></div>
+        <input type="hidden" name="document_ids" value="">
         <input type="hidden" name="pin" class="sign-pin-input">
         <button type="submit" id="review-seal-btn" disabled class="px-4 py-2 bg-accent-1 hover:bg-accent-1-active text-white text-sm font-semibold rounded-md disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-accent-1">Seal selected (0)</button>
     </form>

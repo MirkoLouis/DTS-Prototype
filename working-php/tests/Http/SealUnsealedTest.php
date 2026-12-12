@@ -251,7 +251,7 @@ class SealUnsealedTest extends TestCase
         [$old, $stripped, $checkId] = $this->checkWithBothGroups();
         $client = $this->admin();
 
-        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => [(int) $stripped['id'], (int) $old['id'], 999999], 'pin' => TestDatabase::PIN]);
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => $stripped['id'] . ',' . $old['id'] . ',999999', 'pin' => TestDatabase::PIN]);
 
         $jobs = $this->queuedSealJobs();
         $this->assertCount(1, $jobs);
@@ -280,13 +280,29 @@ class SealUnsealedTest extends TestCase
         [, $stripped, $checkId] = $this->checkWithBothGroups();
         $client = $this->admin();
 
-        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => [(int) $stripped['id']]]);
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => (string) $stripped['id']]);
         $client->get('/system-overview');
-        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => [999999], 'pin' => TestDatabase::PIN]);
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => '999999', 'pin' => TestDatabase::PIN]);
         $this->assertStringContainsString('Select at least one document to seal.', $client->get('/system-overview')['body']);
         $client->post(self::REVIEW_URL, ['check_id' => 'not-' . $checkId, 'scope' => 'all', 'pin' => TestDatabase::PIN]);
         $this->assertStringContainsString('The integrity check result is out of date.', $client->get('/system-overview')['body']);
 
         $this->assertSame([], $this->queuedSealJobs());
+    }
+
+    /**
+     * A large selection travels as one field, so PHP's max_input_vars (1000) cannot cut it or the PIN after it.
+     */
+    public function test_seal_review_accepts_a_selection_beyond_max_input_vars(): void
+    {
+        [, $stripped, $checkId] = $this->checkWithBothGroups();
+        $client = $this->admin();
+        $ids = array_merge(range(900000, 901499), [(int) $stripped['id']]);
+
+        $client->post(self::REVIEW_URL, ['check_id' => $checkId, 'scope' => 'selected', 'document_ids' => implode(',', $ids), 'pin' => TestDatabase::PIN]);
+
+        $jobs = $this->queuedSealJobs();
+        $this->assertCount(1, $jobs);
+        $this->assertSame([(int) $stripped['id']], $jobs[0]['data'][3]);
     }
 }
