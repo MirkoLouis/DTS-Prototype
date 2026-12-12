@@ -656,7 +656,9 @@ $conn->commit();
 
 // Seal every imported entry and document (the tables were just truncated, so all are new)
 echo "🔏 Sealing entries and chains with the integrity key...\n";
-\App\Modules\Integrity\ChainSealService::sealExisting(false, null, false); // no verification pass: this process has just written every chain
+// No verification pass, and missing seals are allowed even on a database recorded as sealed: this process has just written every chain
+$sealStats = \App\Modules\Integrity\ChainSealService::sealFreshlySeeded();
+echo "   Sealed " . number_format($sealStats['documents_sealed']) . " documents and " . number_format($sealStats['entries_sealed']) . " entries.\n";
 
 // Close the import keys' periods now and clear the keys, so every user sets a real PIN on first login
 echo "🔒 Resetting all digital signatures for first-time login...\n";

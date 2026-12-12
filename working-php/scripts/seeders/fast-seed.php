@@ -771,8 +771,8 @@ while ($totalProcessed < $docsToCreate) {
 
 // Seal every seeded entry and document exactly as HashChainService::createLog would have (the tables were just truncated, so all are new)
 echo "\n🔏 Sealing entries and chains with the integrity key...\n";
-// (no verification pass: this process has just written every chain itself)
-$sealStats = \App\Modules\Integrity\ChainSealService::sealExisting(false, null, false);
+// No verification pass, and missing seals are allowed even on a database recorded as sealed: this process has just written every chain itself
+$sealStats = \App\Modules\Integrity\ChainSealService::sealFreshlySeeded();
 echo "   Sealed " . number_format($sealStats['documents_sealed']) . " documents and " . number_format($sealStats['entries_sealed']) . " entries.\n";
 
 echo "\n🔒 Resetting all digital signatures for first-time login...\n";
