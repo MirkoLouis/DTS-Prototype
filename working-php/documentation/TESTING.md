@@ -149,6 +149,8 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:chain-checkpoint-heads` | The newest checkpoint's heads are returned only when the file still verifies; none without a checkpoint. |
 | `test:unsealed-document-classifier` | Documents with missing seals are sorted into expected, expected with checkpoint, review and refused by their evidence (cutoff, partial seals, rollback, restore). |
 | `test:integrity-check-sealing-groups` | The Integrity Check sorts documents with missing seals into groups and lists only the bulk-sealable ones, under the check's id; nothing without the key. |
+| `test:seal-unsealed-job` | The seal job seals only documents the newest check listed that are still sealable now; skips changed ones, refuses a stale check, audits and notifies. |
+| `test:seal-unsealed` | Sealing from System Overview: admin-only, Security PIN, newest check only, one job without the PIN; review documents sealed one at a time; the panel's forms. |
 | `test:cache-middleware-write` | The response cache writes atomically and treats empty or unreadable files as a miss. |
 
 *Performance*

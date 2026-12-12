@@ -188,6 +188,14 @@ $router->post('/system-health/export-chain-heads', [App\Modules\Integrity\ChainH
     App\Common\Middleware\AuthMiddleware::class,
     App\Common\Guards\RoleGuard::class . ':admin'
 ]);
+$router->post('/system-health/seal-unsealed', [App\Modules\Integrity\SealUnsealedController::class, 'sealUnsealed'], [
+    App\Common\Middleware\AuthMiddleware::class,
+    App\Common\Guards\RoleGuard::class . ':admin'
+]);
+$router->post('/system-health/seal-document/(?P<trackingCode>[A-Za-z0-9\-]+)', [App\Modules\Integrity\SealUnsealedController::class, 'sealDocument'], [
+    App\Common\Middleware\AuthMiddleware::class,
+    App\Common\Guards\RoleGuard::class . ':admin'
+]);
 
 $router->get('/system/backups', [App\Modules\System\BackupManagerController::class, 'index'], [
     App\Common\Middleware\AuthMiddleware::class,

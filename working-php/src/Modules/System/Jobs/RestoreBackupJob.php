@@ -69,7 +69,8 @@ class RestoreBackupJob
 
         // A backup from before the chain seal restores documents without seals; their actions are refused until the sealing step is run
         $unsealed = ChainSealService::countUnsealedDocuments();
-        // On a database recorded as sealed, a missing seal counts as tampering: sealing the restored data needs the reviewed-exception flag
+        // On a database recorded as sealed, a missing seal counts as tampering: sealing from the command line needs the reviewed-exception flag
+        // (recorded for the audit; the notification points to sealing from the Integrity Check results instead)
         $sealedDatabase = $unsealed > 0 && ChainSealService::databaseIsSealed();
         $sealCommand = $sealedDatabase
             ? 'php scripts/seal-chains.php --seal-missing-on-sealed-database --database=' . (string) Config::get('database', 'dbname', '')
@@ -94,7 +95,7 @@ class RestoreBackupJob
                 . ($lost > 0 ? " ({$lost} newer document(s) are no longer in the database)" : '')
                 . ". The previous state was saved as {$safetyBackup}."
                 . ($notices !== [] ? ' Migration notice: ' . implode(' ', $notices) : '')
-                . ($unsealed > 0 ? " {$unsealed} restored document(s) are not sealed: actions on them are refused until an administrator runs the sealing step (run the Integrity Check first, then {$sealCommand})." : '')
+                . ($unsealed > 0 ? " {$unsealed} restored document(s) are not sealed: actions on them are refused until an administrator seals them (run the Integrity Check, then seal them from its results on System Overview)." : '')
                 . $this->chainSealUpgradeMessage($seals),
             $lost > 0 || $unsealed > 0 || $this->chainSealUpgradeNeedsReview($seals) || $notices !== [] ? 'warning' : 'success'
         );

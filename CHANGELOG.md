@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## 2026-12-12
 
+**Version:** 2.7.19
+
+### Added
+- **Seal from the Integrity Check.** The check now sorts every document with a missing seal into Expected, Expected (matches the checkpoint), Needs review and Refused. It uses the earliest `database_sealed` time in the system audit log as the cutoff, partial seals, the newest signed checkpoint and the newest backup restore. System Overview shows the groups, a **Seal N documents** button for both Expected groups (Security PIN; a background job that sorts each document again and skips any changed since the check), a **Seal** button per review document (Security PIN), and the refused documents with their reasons. Both actions are recorded as `chain_seals_written` with their `source`. No command line is needed after restoring an old backup.
+
+### Changed
+- The restore notification for unsealed documents points to the Integrity Check and System Overview instead of the `seal-chains.php` command; the audit record still carries the command.
+- `SystemAuditService::lookup()` also returns the time of the earliest match; new `latest()` returns the newest. `ChainCheckpointJob::latestIntactHeads()` returns the newest checkpoint's heads when it verifies.
+
+### Tests
+- `test:chain-checkpoint-heads`, `test:unsealed-document-classifier`, `test:integrity-check-sealing-groups`, `test:seal-unsealed-job`, `test:seal-unsealed`.
+
+## 2026-12-12
+
 **Version:** 2.7.18
 
 ### Added
