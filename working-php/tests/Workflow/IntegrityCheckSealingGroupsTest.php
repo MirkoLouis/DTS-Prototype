@@ -26,6 +26,7 @@ class IntegrityCheckSealingGroupsTest extends TestCase
         parent::setUp();
         @unlink(SystemAuditService::path());
         @unlink(IntegrityCheckJob::sealablePath());
+        @unlink(IntegrityCheckJob::reviewPath());
         foreach (glob(ChainCheckpointJob::directory() . '/*') ?: [] as $file) {
             unlink($file);
         }
@@ -70,6 +71,10 @@ class IntegrityCheckSealingGroupsTest extends TestCase
         $this->assertSame(1, $sealing['review']);
         $this->assertSame(1, $sealing['refused']);
         $this->assertSame([$stripped['tracking_code']], $sealing['review_tracking_codes']);
+        // The full review list (no cap), with ids and reasons, for the review modal
+        $review = json_decode((string) file_get_contents(IntegrityCheckJob::reviewPath()), true);
+        $this->assertSame($sealing['check_id'], $review['check_id']);
+        $this->assertSame([[(int) $stripped['id'], $stripped['tracking_code'], 'partly sealed: a seal may have been removed']], $review['documents']);
         $this->assertSame($edited['tracking_code'], $sealing['refused_documents'][0][0]);
         $this->assertNotNull($sealing['cutoff']);
 

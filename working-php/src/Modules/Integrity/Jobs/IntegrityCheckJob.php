@@ -33,6 +33,14 @@ class IntegrityCheckJob
         return dirname(self::resultPath()) . '/integrity-sealable.json';
     }
 
+    /**
+     * File listing every review document of the newest check as [id, tracking code, reason], with that check's id.
+     */
+    public static function reviewPath(): string
+    {
+        return dirname(self::resultPath()) . '/integrity-review.json';
+    }
+
     // File that caches the latest audit result for the System Health pages.
     // The test suite (app.env = testing) writes its own file so test audits never replace the real result.
     public static function resultPath(): string
@@ -88,6 +96,8 @@ class IntegrityCheckJob
             $sealingCounts = array_fill_keys([UnsealedDocumentClassifier::EXPECTED, UnsealedDocumentClassifier::EXPECTED_CHECKPOINT, UnsealedDocumentClassifier::REVIEW, UnsealedDocumentClassifier::REFUSED], 0);
             $sealableDocumentIds = [];
             $reviewTrackingCodes = [];
+            // Every review document (not capped): the review modal pages through it and may seal any of them
+            $reviewDocuments = [];
             $refusedDocuments = [];
 
             $processedDocs = 0;
@@ -204,8 +214,11 @@ class IntegrityCheckJob
                             $sealingCounts[$classification['group']]++;
                             if (in_array($classification['group'], UnsealedDocumentClassifier::SEALABLE, true)) {
                                 $sealableDocumentIds[] = (int) $docId;
-                            } elseif ($classification['group'] === UnsealedDocumentClassifier::REVIEW && count($reviewTrackingCodes) < self::MAX_TRACKED_MISMATCHES) {
-                                $reviewTrackingCodes[] = $documentData['tracking_code'];
+                            } elseif ($classification['group'] === UnsealedDocumentClassifier::REVIEW) {
+                                $reviewDocuments[] = [(int) $docId, $documentData['tracking_code'], $classification['reason']];
+                                if (count($reviewTrackingCodes) < self::MAX_TRACKED_MISMATCHES) {
+                                    $reviewTrackingCodes[] = $documentData['tracking_code'];
+                                }
                             } elseif ($classification['group'] === UnsealedDocumentClassifier::REFUSED && count($refusedDocuments) < self::MAX_TRACKED_MISMATCHES) {
                                 $refusedDocuments[] = [$documentData['tracking_code'], $classification['reason']];
                             }
@@ -305,6 +318,7 @@ class IntegrityCheckJob
             file_put_contents(self::resultPath(), json_encode($results));
             // Replaced by every check, so a seal request can only act on the newest check's list
             file_put_contents(self::sealablePath(), json_encode(['check_id' => $this->integrityCheckId, 'document_ids' => $sealableDocumentIds]));
+            file_put_contents(self::reviewPath(), json_encode(['check_id' => $this->integrityCheckId, 'documents' => $reviewDocuments]));
 
             $db->query("UPDATE integrity_checks SET status = 'completed', progress = 100, results = :res, updated_at = NOW() WHERE id = :id", [
                 'res' => json_encode($results),
