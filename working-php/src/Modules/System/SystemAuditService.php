@@ -148,14 +148,38 @@ class SystemAuditService
      * Look for an event whose data contains the given values, after verifying the whole log.
      *
      * @param array $dataMatch key => value pairs that must all appear in the event's data
-     * @return array{verified: bool, found: bool} `verified` is false when any line fails verification; callers that
-     *         use the answer as a safety anchor must then fail closed (the answer cannot be trusted)
+     * @return array{verified: bool, found: bool, ts: ?string} `verified` is false when any line fails verification; callers
+     *         that use the answer as a safety anchor must then fail closed (the answer cannot be trusted). `ts` is the
+     *         time of the earliest matching event, or null.
      */
     public static function lookup(string $event, array $dataMatch): array
     {
         $verified = self::verify()['bad_lines'] === [];
+        $matches = self::matchingEntries($event, $dataMatch);
+
+        return ['verified' => $verified, 'found' => $matches !== [], 'ts' => $matches === [] ? null : (string) ($matches[0]['ts'] ?? '')];
+    }
+
+    /**
+     * The time of the newest event whose data contains the given values, after verifying the whole log.
+     *
+     * @return array{verified: bool, ts: ?string} see lookup() for `verified`; `ts` is null when nothing matches
+     */
+    public static function latest(string $event, array $dataMatch): array
+    {
+        $verified = self::verify()['bad_lines'] === [];
+        $matches = self::matchingEntries($event, $dataMatch);
+
+        return ['verified' => $verified, 'ts' => $matches === [] ? null : (string) (end($matches)['ts'] ?? '')];
+    }
+
+    /**
+     * Every entry of the given event whose data contains all the given values, oldest first.
+     */
+    private static function matchingEntries(string $event, array $dataMatch): array
+    {
         if (!is_file(self::path())) {
-            return ['verified' => $verified, 'found' => false];
+            return [];
         }
 
         // Read under a shared lock, then look at each line
@@ -165,6 +189,7 @@ class SystemAuditService
         flock($handle, LOCK_UN);
         fclose($handle);
 
+        $matches = [];
         foreach (array_filter(explode("\n", $contents), 'strlen') as $line) {
             $entry = json_decode($line, true);
             if (!is_array($entry) || ($entry['event'] ?? null) !== $event) {
@@ -172,11 +197,11 @@ class SystemAuditService
             }
             // Every requested value must match
             if (array_diff_assoc($dataMatch, (array) ($entry['data'] ?? [])) === []) {
-                return ['verified' => $verified, 'found' => true];
+                $matches[] = $entry;
             }
         }
 
-        return ['verified' => $verified, 'found' => false];
+        return $matches;
     }
 
     /**

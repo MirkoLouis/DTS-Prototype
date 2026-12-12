@@ -214,6 +214,11 @@ ob_start(); ?>
                                         </dl>
                                     <?php endif; ?>
 
+                                    <?php // Documents with missing seals, sorted by the check, and the actions to seal them ?>
+                                    <?php if (!empty($integrityCheckResult['sealing'])): ?>
+                                        <?php $sealing = $integrityCheckResult['sealing']; require BASE_PATH . '/src/Views/partials/sealing-groups.php'; ?>
+                                    <?php endif; ?>
+
                                     <?php if(($integrityCheckResult['live_state_errors_count'] ?? 0) > 0): ?>
                                         <div class="mt-4 p-2 bg-red-100 dark:bg-red-900/30 rounded-lg">
                                             <div class="text-xl font-bold text-red-600 dark:text-red-400"><?= $integrityCheckResult['live_state_errors_count'] ?></div>

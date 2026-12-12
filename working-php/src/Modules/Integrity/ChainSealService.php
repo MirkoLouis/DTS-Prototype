@@ -405,16 +405,9 @@ class ChainSealService
             }
         }
 
-        // The first successful sealing of the database is recorded outside the database
         $fullRun = $documentIds === null;
         $successful = $stats['documents_sealed'] > 0 || ($fullRun && $stats['refused'] === [] && $stats['seal_missing'] === []);
-        if (!$context['databaseSealed'] && $successful) {
-            SystemAuditService::record(self::SEALED_EVENT, [
-                'database' => (string) Config::get('database', 'dbname', ''),
-                'documents_sealed' => $stats['documents_sealed'],
-            ]);
-
-        }
+        self::recordFirstSealing($context['databaseSealed'], $successful, $stats['documents_sealed']);
 
         // A full run that found no v1 seal leaves only v2 seals, so there is no v1 window to keep open. Data that still carries
         // v1 seals (a database sealed by 2.7.12 to 2.7.14 that lost its record) is never declared upgraded here: the upgrade command does that.
@@ -427,6 +420,87 @@ class ChainSealService
         }
 
         return $stats;
+    }
+
+    /**
+     * Seal the given documents that the callback accepts, judging and sealing each on rows locked until its batch commits.
+     *
+     * The callback sees exactly the rows that will be sealed, and nobody can change them in between (for example strip a
+     * seal after the callback has seen a wholly unsealed chain). Missing seals are allowed (the callback decides), and
+     * each chain is verified again before it is sealed.
+     *
+     * @param int[] $documentIds
+     * @param callable(array $document, array $logs): bool $accept
+     * @return array the statistics of sealExisting() plus `skipped` (rejected by the callback or no longer present)
+     */
+    public static function sealIf(array $documentIds, callable $accept): array
+    {
+        IntegrityKey::require();
+        DigitalSignatureService::clearKeyCache();
+
+        $connection = Database::getInstance()->getConnection();
+        $context = ['overwrite' => false, 'verify' => true, 'allowMissing' => true, 'databaseSealed' => self::databaseIsSealed(), 'upgradeState' => self::upgradeState()];
+        $stats = ['documents_sealed' => 0, 'entries_sealed' => 0, 'refused' => [], 'seal_missing' => [], 'invalid_entry_seals' => 0, 'invalid_chain_seals' => 0, 'old_version_chain_seals' => 0, 'skipped' => 0];
+
+        foreach (array_chunk(array_values(array_unique(array_map('intval', $documentIds))), self::BATCH_SIZE) as $batch) {
+            $connection->beginTransaction();
+            try {
+                $placeholders = implode(',', array_fill(0, count($batch), '?'));
+                $documents = Database::getInstance()->query("SELECT * FROM documents WHERE id IN ($placeholders) ORDER BY id FOR UPDATE", $batch)->fetchAll();
+                $logsByDocument = self::logsByDocument(array_column($documents, 'id'), true);
+                $stats['skipped'] += count($batch) - count($documents);
+                foreach ($documents as $document) {
+                    $logs = $logsByDocument[$document['id']] ?? [];
+                    if (!$accept($document, $logs)) {
+                        $stats['skipped']++;
+                        continue;
+                    }
+                    self::sealDocument($document, $logs, $context, $stats);
+                }
+                $connection->commit();
+            } catch (\Throwable $e) {
+                $connection->rollBack();
+                throw $e;
+            }
+        }
+
+        self::recordFirstSealing($context['databaseSealed'], $stats['documents_sealed'] > 0, $stats['documents_sealed']);
+
+        return $stats;
+    }
+
+    /**
+     * Record the first successful sealing of the database outside the database (in the system audit log).
+     */
+    private static function recordFirstSealing(bool $alreadySealed, bool $successful, int $documentsSealed): void
+    {
+        if ($alreadySealed || !$successful) {
+            return;
+        }
+        SystemAuditService::record(self::SEALED_EVENT, [
+            'database' => (string) Config::get('database', 'dbname', ''),
+            'documents_sealed' => $documentsSealed,
+        ]);
+    }
+
+    /**
+     * Every log row of the given documents grouped by document in id order, optionally locked for the transaction.
+     */
+    private static function logsByDocument(array $documentIds, bool $lock): array
+    {
+        if ($documentIds === []) {
+            return [];
+        }
+        $logs = Database::getInstance()->query(
+            'SELECT * FROM document_logs WHERE document_id IN (' . implode(',', array_fill(0, count($documentIds), '?')) . ') ORDER BY document_id ASC, id ASC' . ($lock ? ' FOR UPDATE' : ''),
+            array_values($documentIds)
+        )->fetchAll();
+        $grouped = [];
+        foreach ($logs as $log) {
+            $grouped[$log['document_id']][] = $log;
+        }
+
+        return $grouped;
     }
 
     /**
@@ -482,18 +556,8 @@ class ChainSealService
      */
     private static function sealBatch(array $documents, array $context, array &$stats): void
     {
-        $db = Database::getInstance();
-
         // Fetch every log row of the batch at once, grouped by document in id order
-        $ids = array_column($documents, 'id');
-        $logs = $db->query(
-            'SELECT * FROM document_logs WHERE document_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY document_id ASC, id ASC',
-            $ids
-        )->fetchAll();
-        $logsByDocument = [];
-        foreach ($logs as $log) {
-            $logsByDocument[$log['document_id']][] = $log;
-        }
+        $logsByDocument = self::logsByDocument(array_column($documents, 'id'), false);
 
         foreach ($documents as $document) {
             self::sealDocument($document, $logsByDocument[$document['id']] ?? [], $context, $stats);

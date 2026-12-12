@@ -137,11 +137,14 @@ class RestoreBackupJobTest extends TestCase
         $this->assertTrue($entry['data']['sealing_required']);
         $notification = Database::getInstance()->query('SELECT message, type FROM notifications WHERE user_id = :u ORDER BY id DESC LIMIT 1', [':u' => $adminId])->fetch();
         $this->assertSame('warning', $notification['type']);
-        $this->assertStringContainsString('php scripts/seal-chains.php', $notification['message']);
+        $this->assertStringContainsString('run the Integrity Check, then seal them from its results on System Overview', $notification['message']);
+        $this->assertStringNotContainsString('seal-chains.php', $notification['message']);
         $this->assertStringContainsString('refused until', $notification['message']);
+        // The command-line route stays recorded for the audit
+        $this->assertSame('php scripts/seal-chains.php', $entry['data']['seal_command']);
     }
 
-    // On a database recorded as sealed, the restore notification names the reviewed-exception flag the sealing step now needs
+    // On a database recorded as sealed, the notification still points to System Overview and the audit record names the command-line flag
     public function test_restoring_unsealed_data_on_a_sealed_database_names_the_flag(): void
     {
         Fixtures::submit();
@@ -154,7 +157,7 @@ class RestoreBackupJobTest extends TestCase
         (new RestoreBackupJob($backup, $adminId))->handle();
 
         $notification = Database::getInstance()->query('SELECT message FROM notifications WHERE user_id = :u ORDER BY id DESC LIMIT 1', [':u' => $adminId])->fetch();
-        $this->assertStringContainsString('--seal-missing-on-sealed-database --database=', $notification['message']);
+        $this->assertStringContainsString('seal them from its results on System Overview', $notification['message']);
         $entry = $this->lastAuditEntry();
         $this->assertStringContainsString('--seal-missing-on-sealed-database', $entry['data']['seal_command']);
     }
