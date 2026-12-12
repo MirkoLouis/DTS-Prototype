@@ -184,6 +184,10 @@ $router->post('/system-health/freeze-all', [App\Modules\System\SystemHealthContr
     App\Common\Middleware\AuthMiddleware::class,
     App\Common\Guards\RoleGuard::class . ':admin'
 ]);
+$router->post('/system-health/export-chain-heads', [App\Modules\Integrity\ChainHeadExportController::class, 'export'], [
+    App\Common\Middleware\AuthMiddleware::class,
+    App\Common\Guards\RoleGuard::class . ':admin'
+]);
 
 $router->get('/system/backups', [App\Modules\System\BackupManagerController::class, 'index'], [
     App\Common\Middleware\AuthMiddleware::class,

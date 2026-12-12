@@ -145,6 +145,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:seal-freshly-seeded` | Seeded data is sealed even when the system audit log already records the database as sealed; nothing is left unsealed. |
 | `test:seeder-sealed-database` | A second run of the fast seeder, on a database the first run recorded as sealed, still seals every entry and document. |
 | `test:chain-head-export-service` | The chain-head export zip holds a fresh signed checkpoint that verifies offline with the public key (also through the README's own snippet), the audit log with its own export record, and a README. |
+| `test:chain-head-export` | Export chain heads on System Overview is admin only, needs the Security PIN, records the export, serves the zip and leaves no temporary file. |
 | `test:cache-middleware-write` | The response cache writes atomically and treats empty or unreadable files as a miss. |
 
 *Performance*

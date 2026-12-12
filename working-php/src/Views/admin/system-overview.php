@@ -339,6 +339,18 @@ ob_start(); ?>
                                     Create, download, and manage database backups.
                                 </p>
                             </a>
+                            <!-- Export Chain Heads -->
+                            <div class="p-6 bg-white dark:bg-gray-800 rounded-lg shadow-inner">
+                                <h3 class="text-lg font-bold mb-2 text-accent-1 dark:text-accent-1-hover">Export Chain Heads</h3>
+                                <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">
+                                    Download a signed list of every document's newest log hash. Keep it off this server: a later copy that is missing a head shows that log entries were deleted or rolled back.
+                                </p>
+                                <form action="/system-health/export-chain-heads" method="POST" class="sign-action" data-message="Enter your Security PIN to export the chain heads." data-keeps-page="true">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token'] ?? '') ?>">
+                                    <input type="hidden" name="pin" class="sign-pin-input">
+                                    <button type="submit" class="inline-flex items-center px-4 py-2 bg-accent-1 hover:bg-accent-1-active text-white text-sm font-semibold rounded-md focus:outline-none focus:ring-2 focus:ring-accent-1">Export chain heads</button>
+                                </form>
+                            </div>
                         </div>
                     </div>
                 </div>

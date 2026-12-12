@@ -5,6 +5,7 @@ namespace Tests\Workflow;
 use App\Common\Config\Config;
 use App\Modules\Integrity\ChainHeadExportService;
 use App\Modules\Integrity\Jobs\ChainCheckpointJob;
+use App\Modules\System\BackupService;
 use App\Modules\System\SystemAuditService;
 use Tests\Support\Fixtures;
 use Tests\TestCase;
@@ -104,7 +105,7 @@ class ChainHeadExportServiceTest extends TestCase
     {
         Fixtures::submit();
         $entries = $this->exportEntries();
-        $folder = sys_get_temp_dir() . '/chain-heads-readme-' . bin2hex(random_bytes(4));
+        $folder = BackupService::temporaryRoot() . '/chain-heads-readme-' . bin2hex(random_bytes(4));
         mkdir($folder);
         foreach ($entries as $name => $bytes) {
             file_put_contents("{$folder}/{$name}", $bytes);

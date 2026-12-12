@@ -59,8 +59,8 @@ The settings and habits the developers recommend for any server that holds real 
 
 The audit trail is tamper-evident, not tamper-proof (see the known limitation under [Testing](TESTING.md)): someone who controls both the database and the server could rewrite it. What defeats that is evidence they cannot reach.
 
-- **Copy the newest file in `storage/checkpoints/` off the server regularly** (weekly, to USB or another machine). A checkpoint is a signed list of every document's latest log entry; with an old copy you can prove that entries were deleted or rolled back.
-- **Copy `storage/logs/system-audit.log` with it.** It records backup requests, restores and deletions outside the database. Lines cut off its end cannot be detected from the file alone; an older copy shows them.
+- **Export the chain heads regularly** (weekly) with **Export chain heads** on System Overview (Security PIN required) and keep the zip off the server (USB or another machine). The zip holds a fresh signed checkpoint (a list of every document's latest log entry), the system public key, a copy of `storage/logs/system-audit.log` and a README with the offline check. With an old copy you can prove that entries were deleted or rolled back. Each export is recorded in the system audit log as `chain_heads_exported`. Copying the newest file in `storage/checkpoints/` together with `storage/logs/system-audit.log` by hand still works.
+- **The audit log copy matters too.** It records backup requests, restores and deletions outside the database. Lines cut off its end cannot be detected from the file alone; an older copy shows them.
 - **Separate duties:** the person who administers the server should not be the only one who can administer the database, and administrator access to both should be restricted and logged.
 
 ## 6. Routine checks
