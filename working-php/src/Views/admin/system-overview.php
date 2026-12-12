@@ -431,6 +431,51 @@ $modalContent = '
 $modalFooter = '';
 require BASE_PATH . '/src/Views/components/modal.php';
 
+// 3. Needs-review modal: filled by system-overview.js from /api/system-health/review-documents, 25 per page
+if ((int) ($integrityCheckResult['sealing']['review'] ?? 0) > 0) {
+    $modalId = 'review-modal';
+    $modalTitle = 'Documents that need review';
+    $modalSize = 7; // max-w-3xl
+    $hideCloseButton = false;
+    $modalContent = '
+    <p class="text-sm text-gray-600 dark:text-gray-300 mb-3">Partly sealed, written after the database was sealed, or behind the newest checkpoint. Open a document to look at it before sealing it; each chain is verified again before it is sealed.</p>
+    <div id="review-select-banner" class="hidden mb-3 p-2 text-sm text-center bg-indigo-50 dark:bg-indigo-900/30 rounded" role="status">
+        <span id="review-select-banner-text"></span>
+        <button type="button" id="review-select-all" class="ml-1 font-semibold text-accent-1 underline focus:outline-none focus:ring-2 focus:ring-accent-1 rounded"></button>
+    </div>
+    <p id="review-error" class="hidden mb-3 text-sm text-red-600 dark:text-red-400" role="alert"></p>
+    <div class="overflow-x-auto max-h-96 overflow-y-auto">
+        <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700 text-sm">
+            <thead class="bg-gray-50 dark:bg-gray-700 sticky top-0">
+                <tr>
+                    <th scope="col" class="px-3 py-2 w-8"><input type="checkbox" id="review-select-page" aria-label="Select all documents on this page" class="rounded"></th>
+                    <th scope="col" class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Tracking code</th>
+                    <th scope="col" class="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase">Reason</th>
+                </tr>
+            </thead>
+            <tbody id="review-rows" class="divide-y divide-gray-200 dark:divide-gray-700"></tbody>
+        </table>
+    </div>
+    <div class="flex items-center justify-between mt-3 text-sm">
+        <button type="button" id="review-prev" class="px-3 py-1 rounded border border-gray-300 dark:border-gray-600 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-accent-1">Previous</button>
+        <span id="review-page-label" class="text-gray-600 dark:text-gray-300" aria-live="polite"></span>
+        <button type="button" id="review-next" class="px-3 py-1 rounded border border-gray-300 dark:border-gray-600 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-accent-1">Next</button>
+    </div>
+';
+    $modalFooter = '
+    <button type="button" class="close-modal-btn px-4 py-2 text-sm font-medium rounded-md border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-accent-1" data-modal="review-modal">Cancel</button>
+    <form id="review-seal-form" action="/system-health/seal-review" method="POST" class="sign-action" data-message="Enter your Security PIN to seal the selected review documents.">
+        <input type="hidden" name="csrf_token" value="' . htmlspecialchars($_SESSION['csrf_token'] ?? '') . '">
+        <input type="hidden" name="check_id" value="' . htmlspecialchars((string) $integrityCheckResult['sealing']['check_id']) . '">
+        <input type="hidden" name="scope" value="selected">
+        <div id="review-selected-inputs" hidden></div>
+        <input type="hidden" name="pin" class="sign-pin-input">
+        <button type="submit" id="review-seal-btn" disabled class="px-4 py-2 bg-accent-1 hover:bg-accent-1-active text-white text-sm font-semibold rounded-md disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-accent-1">Seal selected (0)</button>
+    </form>
+';
+    require BASE_PATH . '/src/Views/components/modal.php';
+}
+
 
 ?>
 

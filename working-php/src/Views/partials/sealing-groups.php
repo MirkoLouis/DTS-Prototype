@@ -33,16 +33,9 @@ $csrfToken = htmlspecialchars($_SESSION['csrf_token'] ?? '');
         </form>
     <?php endif; ?>
 
-    <?php if ($sealing['review_tracking_codes'] !== []): ?>
-        <h4 class="text-xs font-bold uppercase text-gray-500 dark:text-gray-400 mt-4 mb-1">Needs review</h4>
-        <p class="text-xs text-gray-500 dark:text-gray-400 mb-2">Partly sealed, written after the database was sealed, or behind the checkpoint. Look at each one before sealing it.</p>
-        <ul class="space-y-1 text-sm">
-            <?php foreach ($sealing['review_tracking_codes'] as $code): ?>
-                <li class="flex items-center justify-between gap-2">
-                    <span class="font-mono"><?= htmlspecialchars((string) $code) ?></span>
-                </li>
-            <?php endforeach; ?>
-        </ul>
+    <?php if ((int) $sealing['review'] > 0): ?>
+        <?php // Review documents are looked at and selected in the review modal (system-overview.php), 25 per page ?>
+        <button type="button" id="open-review-modal" data-check-id="<?= htmlspecialchars((string) $sealing['check_id']) ?>" class="mt-3 w-full inline-flex items-center justify-center px-4 py-2 border border-accent-1 text-accent-1 hover:bg-accent-1 hover:text-white text-sm font-semibold rounded-md focus:outline-none focus:ring-2 focus:ring-accent-1">Review <?= number_format((int) $sealing['review']) ?> document<?= (int) $sealing['review'] === 1 ? '' : 's' ?></button>
     <?php endif; ?>
 
     <?php if ($sealing['refused_documents'] !== []): ?>

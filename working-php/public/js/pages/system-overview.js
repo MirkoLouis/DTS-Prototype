@@ -306,7 +306,167 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
         });
     });
 
+    // Needs-review modal: pages through the newest check's review documents and keeps the selection across pages.
+    // "Select all" is sent as scope=all and resolved on the server from the check's review list.
+    initReviewModal();
+
     // Leaving the page: stop the integrity polling and pending reload, and release the chart
+    function initReviewModal() {
+        const modal = document.getElementById('review-modal');
+        const openButton = document.getElementById('open-review-modal');
+        if (!modal || !openButton) return;
+
+        const rowsBody = document.getElementById('review-rows');
+        const pageCheckbox = document.getElementById('review-select-page');
+        const banner = document.getElementById('review-select-banner');
+        const bannerText = document.getElementById('review-select-banner-text');
+        const bannerButton = document.getElementById('review-select-all');
+        const errorText = document.getElementById('review-error');
+        const prevButton = document.getElementById('review-prev');
+        const nextButton = document.getElementById('review-next');
+        const pageLabel = document.getElementById('review-page-label');
+        const form = document.getElementById('review-seal-form');
+        const selectedInputs = document.getElementById('review-selected-inputs');
+        const sealButton = document.getElementById('review-seal-btn');
+        const checkId = openButton.dataset.checkId;
+
+        const state = { page: 1, lastPage: 1, total: 0, rows: [], selected: new Set(), all: false, request: 0 };
+
+        async function loadPage(page) {
+            const request = ++state.request;
+            errorText.classList.add('hidden');
+            try {
+                const response = await fetch(`/api/system-health/review-documents?check_id=${encodeURIComponent(checkId)}&page=${page}`);
+                const data = await response.json();
+                // A slower, older response must not overwrite a newer page
+                if (request !== state.request) return;
+                if (!response.ok) {
+                    showError(data.error || 'The review list could not be loaded.');
+                    return;
+                }
+                state.page = data.page;
+                state.total = data.total;
+                state.lastPage = Math.max(1, Math.ceil(data.total / data.per_page));
+                state.rows = data.documents;
+                render();
+            } catch (error) {
+                if (request === state.request) showError('The review list could not be loaded.');
+            }
+        }
+
+        function showError(message) {
+            errorText.textContent = message;
+            errorText.classList.remove('hidden');
+        }
+
+        function isSelected(id) {
+            return state.all || state.selected.has(id);
+        }
+
+        // Rows are built with textContent: tracking codes and reasons never become HTML
+        function render() {
+            rowsBody.replaceChildren(...state.rows.map((row) => {
+                const tr = document.createElement('tr');
+
+                const checkCell = document.createElement('td');
+                checkCell.className = 'px-3 py-2';
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.className = 'rounded';
+                checkbox.checked = isSelected(row.id);
+                // In "all" mode every row is selected; Clear selection leaves it
+                checkbox.disabled = state.all;
+                checkbox.setAttribute('aria-label', `Select ${row.tracking_code}`);
+                checkbox.addEventListener('change', () => {
+                    if (checkbox.checked) state.selected.add(row.id); else state.selected.delete(row.id);
+                    update();
+                });
+                checkCell.append(checkbox);
+
+                const codeCell = document.createElement('td');
+                codeCell.className = 'px-3 py-2 font-mono';
+                const link = document.createElement('a');
+                link.href = `/documents/${encodeURIComponent(row.tracking_code)}`;
+                link.target = '_blank';
+                link.rel = 'noopener';
+                link.className = 'text-accent-1 hover:underline';
+                link.textContent = row.tracking_code;
+                codeCell.append(link);
+
+                const reasonCell = document.createElement('td');
+                reasonCell.className = 'px-3 py-2 text-gray-700 dark:text-gray-300';
+                reasonCell.textContent = row.reason;
+
+                tr.append(checkCell, codeCell, reasonCell);
+                return tr;
+            }));
+            pageLabel.textContent = `Page ${state.page} of ${state.lastPage} (${state.total} documents)`;
+            prevButton.disabled = state.page <= 1;
+            nextButton.disabled = state.page >= state.lastPage;
+            update();
+        }
+
+        // Header checkbox, banner, seal button and the form's hidden inputs follow the selection
+        function update() {
+            const onPage = state.rows.filter((row) => isSelected(row.id)).length;
+            const wholePage = state.rows.length > 0 && onPage === state.rows.length;
+            pageCheckbox.checked = wholePage;
+            pageCheckbox.indeterminate = onPage > 0 && !wholePage;
+
+            if (state.all) {
+                bannerText.textContent = `All ${state.total} review documents are selected.`;
+                bannerButton.textContent = 'Clear selection';
+                banner.classList.remove('hidden');
+            } else if (wholePage && state.total > state.rows.length) {
+                bannerText.textContent = `All ${state.rows.length} on this page are selected.`;
+                bannerButton.textContent = `Select all ${state.total}`;
+                banner.classList.remove('hidden');
+            } else {
+                banner.classList.add('hidden');
+            }
+
+            const count = state.all ? state.total : state.selected.size;
+            sealButton.textContent = `Seal selected (${count})`;
+            sealButton.disabled = count === 0;
+            form.elements.scope.value = state.all ? 'all' : 'selected';
+            selectedInputs.replaceChildren(...(state.all ? [] : [...state.selected].map((id) => {
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'document_ids[]';
+                input.value = String(id);
+                return input;
+            })));
+        }
+
+        pageCheckbox.addEventListener('change', () => {
+            if (state.all) {
+                state.all = false;
+                state.selected.clear();
+            } else {
+                state.rows.forEach((row) => {
+                    if (pageCheckbox.checked) state.selected.add(row.id); else state.selected.delete(row.id);
+                });
+            }
+            render();
+        });
+
+        bannerButton.addEventListener('click', () => {
+            state.all = !state.all;
+            state.selected.clear();
+            render();
+        });
+
+        prevButton.addEventListener('click', () => loadPage(state.page - 1));
+        nextButton.addEventListener('click', () => loadPage(state.page + 1));
+
+        openButton.addEventListener('click', async () => {
+            state.selected.clear();
+            state.all = false;
+            await loadPage(1);
+            ModalDialog.open(modal, { opener: openButton });
+        });
+    }
+
     return function teardownSystemOverview() {
         stopPendingWork();
         dbPerformanceChart?.destroy();

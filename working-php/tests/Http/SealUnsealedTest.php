@@ -178,6 +178,13 @@ class SealUnsealedTest extends TestCase
         $this->assertMatchesRegularExpression('/action="\/system-health\/seal-unsealed"[^>]*class="[^"]*sign-action/', $body);
         $this->assertStringContainsString('value="' . $checkId . '"', $body);
         $this->assertStringContainsString('Seal 1 document', $body);
+        // Review documents are reached through the modal, not an inline list of forms
+        $this->assertMatchesRegularExpression('/id="open-review-modal"[^>]*data-check-id="' . preg_quote($checkId, '/') . '"/', $body);
+        $this->assertStringContainsString('Review 1 document', $body);
+        $this->assertMatchesRegularExpression('/action="\/system-health\/seal-review"[^>]*class="[^"]*sign-action/', $body);
+        $this->assertStringContainsString('id="review-modal"', $body);
+        $this->assertStringContainsString('id="review-select-page"', $body);
+        $this->assertStringNotContainsString('seal-document', $body);
     }
 
     /**
@@ -191,6 +198,7 @@ class SealUnsealedTest extends TestCase
         $body = $this->admin()->get('/system-overview')['body'];
 
         $this->assertStringNotContainsString('action="/system-health/seal-unsealed"', $body);
+        $this->assertStringNotContainsString('id="open-review-modal"', $body);
     }
 
     /**
