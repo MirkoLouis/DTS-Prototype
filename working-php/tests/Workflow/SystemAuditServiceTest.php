@@ -161,4 +161,21 @@ class SystemAuditServiceTest extends TestCase
         // Five lines: three good, the cut-off one, and the new entry, which is intact
         $this->assertSame(['keyed' => true, 'entries' => 5, 'bad_lines' => [4]], SystemAuditService::verify());
     }
+
+    /**
+     * lookup() gives the earliest matching time and latest() the newest; both give null without a match.
+     */
+    public function test_lookup_gives_the_first_time_and_latest_the_last(): void
+    {
+        SystemAuditService::record('database_sealed', ['database' => 'a']);
+        sleep(1);
+        SystemAuditService::record('database_sealed', ['database' => 'a']);
+        $lines = array_map(fn ($line) => json_decode($line, true), file(SystemAuditService::path(), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES));
+        $this->assertNotSame($lines[0]['ts'], $lines[1]['ts']);
+
+        $this->assertSame(['verified' => true, 'found' => true, 'ts' => $lines[0]['ts']], SystemAuditService::lookup('database_sealed', ['database' => 'a']));
+        $this->assertSame(['verified' => true, 'ts' => $lines[1]['ts']], SystemAuditService::latest('database_sealed', ['database' => 'a']));
+        $this->assertSame(['verified' => true, 'found' => false, 'ts' => null], SystemAuditService::lookup('database_sealed', ['database' => 'b']));
+        $this->assertSame(['verified' => true, 'ts' => null], SystemAuditService::latest('backup_restored', []));
+    }
 }

@@ -74,19 +74,66 @@ class ChainCheckpointJob
     }
 
     /**
+     * The newest checkpoint's time and heads (document id => head hash), or null when there is none or it does not verify.
+     *
+     * @return array{created_at: string, heads: array<string, string>}|null
+     */
+    public function latestIntactHeads(): ?array
+    {
+        $path = $this->newestPath();
+        if ($path === null) {
+            return null;
+        }
+        $checkpoint = json_decode((string) file_get_contents($path), true);
+        if (!is_array($checkpoint) || !self::isIntact($checkpoint)) {
+            return null;
+        }
+
+        return ['created_at' => (string) $checkpoint['created_at'], 'heads' => (array) ($checkpoint['heads'] ?? [])];
+    }
+
+    /**
+     * The newest checkpoint file (names sort chronologically), or null when there is none.
+     */
+    private function newestPath(): ?string
+    {
+        $files = glob(self::directory() . '/checkpoint-*.json') ?: [];
+        if ($files === []) {
+            return null;
+        }
+        sort($files);
+
+        return end($files);
+    }
+
+    /**
+     * Whether a checkpoint is untouched: its root recomputes from its heads and the server signature verifies.
+     */
+    private static function isIntact(array $checkpoint): bool
+    {
+        $heads = $checkpoint['heads'] ?? [];
+        $root = hash('sha256', json_encode($heads, self::JSON_FLAGS));
+        $publicKey = base64_decode(Config::get('app', 'system_signing_public', ''), true);
+        $signature = base64_decode((string) ($checkpoint['signature'] ?? ''), true);
+        if ($root !== ($checkpoint['root'] ?? null) || $publicKey === false || $signature === false
+            || strlen($publicKey) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES || strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES) {
+            return false;
+        }
+
+        return sodium_crypto_sign_verify_detached($signature, 'checkpoint|' . ($checkpoint['created_at'] ?? '') . "|{$root}", $publicKey);
+    }
+
+    /**
      * Verify the newest checkpoint against the current chains.
      *
      * @return array|null null when no checkpoint exists yet
      */
     public function verifyLatest(): ?array
     {
-        // Pick the newest checkpoint file (names sort chronologically)
-        $files = glob(self::directory() . '/checkpoint-*.json') ?: [];
-        if (empty($files)) {
+        $path = $this->newestPath();
+        if ($path === null) {
             return null;
         }
-        sort($files);
-        $path = end($files);
         $checkpoint = json_decode((string) file_get_contents($path), true);
 
         $result = [
@@ -100,13 +147,7 @@ class ChainCheckpointJob
 
         // 1. The file itself must be untouched: root recomputes and the server signature verifies
         $heads = $checkpoint['heads'] ?? [];
-        $root = hash('sha256', json_encode($heads, self::JSON_FLAGS));
-        $publicKey = base64_decode(Config::get('app', 'system_signing_public', ''), true);
-        $signature = base64_decode((string) ($checkpoint['signature'] ?? ''), true);
-        if ($root === ($checkpoint['root'] ?? null) && $publicKey !== false && $signature !== false
-            && strlen($publicKey) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES && strlen($signature) === SODIUM_CRYPTO_SIGN_BYTES) {
-            $result['file_intact'] = sodium_crypto_sign_verify_detached($signature, "checkpoint|{$checkpoint['created_at']}|{$root}", $publicKey);
-        }
+        $result['file_intact'] = self::isIntact((array) $checkpoint);
 
         // 2. Every recorded head must still exist in its document's chain
         $db = Database::getInstance();
