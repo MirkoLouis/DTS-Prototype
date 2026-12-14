@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/MirkoLouis/DTS-Prototype/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MirkoLouis/DTS-Prototype/ci.yml?branch=main&label=CI&style=flat" alt="CI status"></a>
   <img src="https://img.shields.io/badge/version-2.7.22-blue?style=flat" alt="Version 2.7.22">
-  <img src="https://img.shields.io/badge/PHP-8.3-777bb4?style=flat" alt="PHP 8.3">
+  <img src="https://img.shields.io/badge/PHP-8.3%E2%80%938.5-777bb4?style=flat" alt="PHP 8.3 to 8.5">
   <img src="https://img.shields.io/badge/platform-web%20%7C%20Linux%20server-lightgrey?style=flat" alt="Platform: web, Linux server">
 </p>
 
@@ -75,7 +75,7 @@ The DTS replaces the paper routing slip at the DepEd Division of Iligan City. A 
 
 | Layer | Tools |
 | :--- | :--- |
-| Server | PHP 8.3, nginx + PHP-FPM, MySQL 8.0 |
+| Server | PHP 8.3 to 8.5, nginx + PHP-FPM, MySQL 8.0 or later (CI tests PHP 8.3 + MySQL 8.0 and PHP 8.5 + MySQL 8.4) |
 | UI | Server-rendered PHP views, Tailwind CSS 3.4, plain JavaScript |
 | Libraries | dompdf 3.1.6, chillerlan/php-qrcode 6.0.1, OpenSpout 5.3.0 |
 | Crypto | libsodium (Ed25519, Argon2id key from the PIN), AES-256, bcrypt passwords, SHA-256 |
@@ -122,7 +122,7 @@ Every request goes through one front controller, the middleware its route declar
 
 ## Getting Started
 
-Needs PHP 8.3 (with `sodium` and `pdo_mysql`), Composer, Node.js and MySQL 8.0.
+Needs PHP 8.3 to 8.5 with the `dom`, `gd`, `mbstring`, `openssl`, `pcntl`, `pdo_mysql`, `posix`, `sodium` and `zip` extensions (`composer check-platform-reqs` lists what is missing), Composer, Node.js and MySQL 8.0 or later. PHP 8.6 is not supported yet: OpenSpout 5.3, used for the spreadsheet reports, installs only on PHP 8.3 to 8.5.
 
 ```bash
 cd working-php

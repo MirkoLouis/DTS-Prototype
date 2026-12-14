@@ -1,0 +1,99 @@
+# The test job, called by ci.yml once per environment (PHP and MySQL versions)
+name: Tests
+
+on:
+  workflow_call:
+    inputs:
+      php-version:
+        description: PHP version for setup-php, e.g. '8.5'
+        required: true
+        type: string
+      mysql-version:
+        description: Tag of the mysql Docker image, e.g. '8.4'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: PHP ${{ inputs.php-version }}, MySQL ${{ inputs.mysql-version }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: working-php
+
+    services:
+      mysql:
+        image: mysql:${{ inputs.mysql-version }}
+        env:
+          MYSQL_ROOT_PASSWORD: ci-db-secret
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-db-secret"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php-version }}
+          extensions: sodium, pdo_mysql, zip, mbstring, pcntl, posix, openssl, gd, dom
+          tools: composer
+          coverage: none
+
+      # Log the versions under test and fail if either is not the one this run was asked for
+      - name: Check versions
+        env:
+          WANT_PHP: ${{ inputs.php-version }}
+          WANT_MYSQL: ${{ inputs.mysql-version }}
+        run: |
+          php -r '
+            $mysql = (new PDO("mysql:host=127.0.0.1;port=3306", "root", "ci-db-secret"))->query("SELECT VERSION()")->fetchColumn();
+            echo "PHP ", PHP_VERSION, ", MySQL ", $mysql, PHP_EOL;
+            if (!str_starts_with(PHP_VERSION, getenv("WANT_PHP") . ".") || !str_starts_with($mysql, getenv("WANT_MYSQL") . ".")) {
+                fwrite(STDERR, "Expected PHP " . getenv("WANT_PHP") . ".x and MySQL " . getenv("WANT_MYSQL") . ".x\n");
+                exit(1);
+            }'
+
+      - name: Get Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-php${{ inputs.php-version }}-${{ hashFiles('working-php/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-php${{ inputs.php-version }}-
+
+      - name: Validate composer.json
+        run: composer validate
+
+      # composer.json declares the PHP range and extensions the system needs; this fails if the runner lacks one
+      - name: Check platform requirements
+        run: composer check-platform-reqs
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      # The seeder tests run the Node seeders, which need mysql2 (no lockfile yet, so npm install)
+      - name: Install Node packages
+        run: npm install --no-audit --no-fund
+
+      # Throwaway config for the runner. The password must differ from the user name (MysqlCliTest),
+      # and IntegrityKeyTest reads an integrity key from .env in production mode.
+      - name: Create .env.testing and .env
+        run: |
+          cp .env.testing.example .env.testing
+          sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=ci-db-secret/' .env.testing
+          APP_ENV=testing php scripts/generate-keys.php --system
+          APP_ENV=testing php scripts/generate-keys.php --integrity
+          php scripts/generate-keys.php --integrity
+
+      - name: Run tests
+        run: vendor/bin/phpunit
