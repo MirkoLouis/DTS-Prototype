@@ -38,7 +38,7 @@ Application settings in `.env` during the tests:
 - `APP_DEBUG=true`
 - `PIN_CACHE_DURATION=72000` (20 hours)
 
-The paper should state the value used during the evaluation (M13). `.env.example` now defaults to 900 seconds (15 minutes).
+These were the settings of the October 2026 runs. The final build uses `PIN_CACHE_DURATION=14400` (4 hours), which `.env.example` and the manuscript state; the code's own default, when the setting is missing, is 900 seconds (15 minutes).
 
 ## Data
 
