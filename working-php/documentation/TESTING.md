@@ -13,7 +13,7 @@ APP_ENV=testing php scripts/generate-keys.php --system   # writes the system key
 APP_ENV=testing php scripts/generate-keys.php --integrity   # writes the integrity key into .env.testing
 ```
 
-You do not create the database by hand: `TestLifecycle` (called from `tests/bootstrap.php`) drops and recreates `deped_dts_test` and the `working-php/.test/` folder before every run, and removes them again after it. Every file a test creates lives in `.test/` (gitignored): the test response cache, checkpoints, integrity result, backups, navigation log and temporary files (`Tests\Support\TestFiles`). Result CSVs are kept. Only `.env.testing` and the system key are one-time setup. Within a run, the suite resets `deped_dts_test` from `database.sql` before every test, and the security tests deliberately corrupt and overwrite data. It therefore refuses to run unless `APP_ENV=testing` and the database name ends in `_test`. The test environment also uses its own response cache, checkpoint directory and integrity-result file so it never touches real data.
+You do not create the database by hand: `TestLifecycle` (called from `tests/bootstrap.php`) drops and recreates `deped_dts_test` and the `working-php/.test/` folder before every run, and removes them again after it. Runs therefore cannot overlap: a run holds the MySQL named lock `dts_test_run:deped_dts_test` from start to end, and a second run started meanwhile stops at once with "Another test run is using the database deped_dts_test" instead of dropping the first run's data. The lock ends with its connection, so a crashed or killed run does not leave it behind. Every file a test creates lives in `.test/` (gitignored): the test response cache, checkpoints, integrity result, backups, navigation log and temporary files (`Tests\Support\TestFiles`). Result CSVs are kept. Only `.env.testing` and the system key are one-time setup. Within a run, the suite resets `deped_dts_test` from `database.sql` before every test, and the security tests deliberately corrupt and overwrite data. It therefore refuses to run unless `APP_ENV=testing` and the database name ends in `_test`. The test environment also uses its own response cache, checkpoint directory and integrity-result file so it never touches real data.
 
 **Commands** (from `working-php/`).
 
@@ -178,7 +178,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:database-schema-file` | `database.sql` holds no DROP, TRUNCATE or DELETE; run again on a database with data (mysql client and SqlScriptRunner) it fails with "already exists" and changes no row or table. |
 | `test:session-storage` | Sessions are stored in the app's own folder, cleaned up by the app, with a 12-hour idle limit and hardened cookies. |
 | `test:test-guard` | Tests refuse to run outside APP_ENV=testing or against a non-_test database. |
-| `test:test-lifecycle` | The per-run test database and artifact lifecycle. |
+| `test:test-lifecycle` | The per-run test database and artifact lifecycle; a second run is refused while one holds the test database, and nothing of the first run is dropped. |
 | `test:test-env-probe` | The /__test/env probe reports the testing environment and database. |
 | `test:http-client-probe` | The test HTTP client refuses servers that are not running the testing environment. |
 | `test:composer-scripts` | Every test class has a composer script with a description, listed in this file (`documentation/TESTING.md`). |

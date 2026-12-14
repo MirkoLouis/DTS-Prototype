@@ -30,8 +30,9 @@ class TestLifecycleTest extends TestCase
 
     protected function tearDown(): void
     {
-        // Never leave the throwaway database behind, even if an assertion failed
+        // Never leave the throwaway database or its run lock behind, even if an assertion failed
         $this->serverPdo()->exec('DROP DATABASE IF EXISTS `' . self::THROWAWAY_DB . '`');
+        TestLifecycle::releaseRunLock(self::THROWAWAY_DB);
     }
 
     // Server-level connection with no database selected
@@ -120,6 +121,60 @@ class TestLifecycleTest extends TestCase
         $this->assertDirectoryExists($checkpoints);
         $this->assertSame([], glob($cache . '/*'));
         $this->assertSame([], glob($checkpoints . '/*'));
+    }
+
+    // Whether any connection holds the run lock of the throwaway database
+    private function lockHeld(): bool
+    {
+        $statement = $this->serverPdo()->prepare('SELECT IS_FREE_LOCK(?)');
+        $statement->execute([TestLifecycle::lockName(self::THROWAWAY_DB)]);
+        return (int) $statement->fetchColumn() === 0;
+    }
+
+    // While another run holds the lock, begin() refuses and drops nothing: the other run's database keeps its tables
+    public function test_begin_refuses_while_another_run_holds_the_lock(): void
+    {
+        $otherRun = $this->serverPdo();
+        $otherRun->exec('CREATE DATABASE IF NOT EXISTS `' . self::THROWAWAY_DB . '`');
+        $otherRun->exec('CREATE TABLE `' . self::THROWAWAY_DB . '`.in_use (id INT)');
+        $lock = $otherRun->prepare('SELECT GET_LOCK(?, 0)');
+        $lock->execute([TestLifecycle::lockName(self::THROWAWAY_DB)]);
+        $this->assertSame(1, (int) $lock->fetchColumn());
+
+        try {
+            TestLifecycle::begin($this->config);
+            $this->fail('A second run started while the first held the lock.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Another test run', $e->getMessage());
+            $this->assertStringContainsString(self::THROWAWAY_DB, $e->getMessage());
+        } finally {
+            $otherRun->prepare('SELECT RELEASE_LOCK(?)')->execute([TestLifecycle::lockName(self::THROWAWAY_DB)]);
+        }
+
+        $tables = $otherRun->query('SHOW TABLES FROM `' . self::THROWAWAY_DB . '`')->fetchAll(PDO::FETCH_COLUMN);
+        $this->assertSame(['in_use'], $tables);
+    }
+
+    // begin() holds the lock for the whole run and end() releases it
+    public function test_begin_holds_the_lock_until_end(): void
+    {
+        $this->assertFalse($this->lockHeld());
+
+        TestLifecycle::begin($this->config);
+        $this->assertTrue($this->lockHeld());
+
+        TestLifecycle::end($this->config);
+        $this->assertFalse($this->lockHeld());
+    }
+
+    // A second begin() in the same process does not stack the lock, so one end() still frees it for the next run
+    public function test_repeated_begin_is_freed_by_one_end(): void
+    {
+        TestLifecycle::begin($this->config);
+        TestLifecycle::begin($this->config);
+        TestLifecycle::end($this->config);
+
+        $this->assertFalse($this->lockHeld());
     }
 
     // Result CSVs are evidence and must survive

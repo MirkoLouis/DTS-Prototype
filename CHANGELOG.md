@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - The Verification Status panel keeps the check's numbers for invalid entry seals and chain seal mismatches and adds "N sealed since the check" under each; the overall status still waits for a new check.
 
 ### Tests
+- **Test runs cannot overlap.** Every run drops and resets the same `deped_dts_test` database and `.test` folder, so a second run started during another wiped it (one such overlap produced 692 errors). A run now holds a MySQL named lock on the test database from start to end; a second run stops before dropping anything and names the connection holding the lock. `TestLifecycleTest` covers refusal, release and a repeated start.
 - `IntegrityCheckRunTest`: attach instead of a second check, the active-check endpoint, an orphaned check marked failed, a new check after one finished, cancelled stays cancelled. `SealUnsealedTest`: rows sealed since the check leave the table and are not frozen by Freeze All.
 
 ## 2026-12-14

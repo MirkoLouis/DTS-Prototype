@@ -41,8 +41,14 @@ if ($config['app']['integrity_key'] === '') {
     exit(1);
 }
 
-// Fresh database and an empty .test folder for every run; removed again when the suite ends
-Tests\Support\TestLifecycle::begin($config['database']);
+// Fresh database and an empty .test folder for every run; removed again when the suite ends. Refused while another
+// run holds the database, before anything is dropped and before the cleanup below is registered
+try {
+    Tests\Support\TestLifecycle::begin($config['database']);
+} catch (RuntimeException $e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
+    exit(1);
+}
 
 // Only the parent PHPUnit process cleans up; forked children (which SIGKILL themselves) must not
 $lifecycleOwnerPid = getmypid();
