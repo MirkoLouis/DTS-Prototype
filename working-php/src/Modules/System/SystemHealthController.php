@@ -24,14 +24,21 @@ class SystemHealthController
 
         $issues = [];
 
+        // Seal failures sealed since the check are rechecked away (the first 100 of each, as the table shows)
+        $storedEntrySealIds = array_slice($integrityCheckResult['invalid_entry_seal_ids'] ?? [], 0, 100);
+        $storedChainSealCodes = array_slice($integrityCheckResult['invalid_chain_seal_tracking_codes'] ?? [], 0, 100);
+        $failingEntrySealIds = \App\Modules\Integrity\SealRecheck::failingEntrySealIds($storedEntrySealIds);
+        $failingChainSealCodes = \App\Modules\Integrity\SealRecheck::failingChainSealCodes($storedChainSealCodes);
+        $sealedSinceCheck = count($storedEntrySealIds) - count($failingEntrySealIds) + count($storedChainSealCodes) - count($failingChainSealCodes);
+
         // Log entries whose hash link or signature fails, and entries whose entry seal fails
         $issues = array_merge(
             $this->logIssues($integrityCheckResult['mismatched_ids'] ?? [], 'Log Chain Corruption'),
-            $this->logIssues($integrityCheckResult['invalid_entry_seal_ids'] ?? [], 'Invalid Entry Seal')
+            $this->logIssues($failingEntrySealIds, 'Invalid Entry Seal')
         );
 
         // Documents whose chain seal fails (status, step, holder, decline reason, released-by or chain head changed)
-        $issues = array_merge($issues, $this->chainSealIssues($integrityCheckResult['invalid_chain_seal_tracking_codes'] ?? []));
+        $issues = array_merge($issues, $this->chainSealIssues($failingChainSealCodes));
 
         if (!empty($integrityCheckResult['mismatched_document_tracking_codes'])) {
             $limitedCodes = array_slice($integrityCheckResult['mismatched_document_tracking_codes'], 0, 100);
@@ -415,13 +422,16 @@ class SystemHealthController
             }
         }
 
-        // Collect documents whose chain seal failed
-        foreach ($integrityCheckResult['invalid_chain_seal_tracking_codes'] ?? [] as $code) {
+        // Collect documents whose chain seal failed and still fails (one sealed since the check is left alone)
+        foreach (\App\Modules\Integrity\SealRecheck::failingChainSealCodes($integrityCheckResult['invalid_chain_seal_tracking_codes'] ?? []) as $code) {
             $trackingCodesToFreeze[$code] = true;
         }
 
-        // Collect documents from hash chain corruption and from entries with an invalid seal
-        $corruptLogIds = array_merge($integrityCheckResult['mismatched_ids'] ?? [], $integrityCheckResult['invalid_entry_seal_ids'] ?? []);
+        // Collect documents from hash chain corruption and from entries whose seal failed and still fails
+        $corruptLogIds = array_merge(
+            $integrityCheckResult['mismatched_ids'] ?? [],
+            \App\Modules\Integrity\SealRecheck::failingEntrySealIds(array_slice($integrityCheckResult['invalid_entry_seal_ids'] ?? [], 0, 100))
+        );
         if (!empty($corruptLogIds)) {
             $limitedIds = array_slice($corruptLogIds, 0, 100);
             $ids = implode(',', array_map('intval', $limitedIds));

@@ -345,4 +345,29 @@ class SealUnsealedTest extends TestCase
         $this->assertCount(1, $this->queuedSealJobs());
         $this->assertStringContainsString('These documents are already being sealed.', $client->get('/system-overview')['body']);
     }
+
+    /**
+     * Seal rows of documents sealed since the check leave the issues table, and Freeze All leaves those documents alone.
+     */
+    public function test_issue_rows_sealed_since_the_check_are_dropped(): void
+    {
+        [$old, $stripped, $checkId] = $this->checkWithBothGroups();
+        $link = fn (array $document) => '/documents/' . $document['tracking_code'] . '?back_to=system-overview';
+        $client = $this->admin();
+        $before = $client->get('/system-overview')['body'];
+        $this->assertStringContainsString($link($old), $before);
+        $this->assertStringContainsString($link($stripped), $before);
+
+        ChainSealService::sealExisting(false, [(int) $old['id']], true, true);
+        $after = $client->get('/system-overview')['body'];
+
+        $this->assertStringNotContainsString($link($old), $after);
+        $this->assertStringContainsString($link($stripped), $after);
+        $this->assertMatchesRegularExpression('/[1-9]\d* issue row\(s\) sealed since this check/', $after);
+
+        $client->post('/system-health/freeze-all', ['pin' => TestDatabase::PIN]);
+        $status = fn (array $document) => Database::getInstance()->query('SELECT status FROM documents WHERE id = :id', [':id' => $document['id']])->fetchColumn();
+        $this->assertNotSame('frozen', $status($old));
+        $this->assertSame('frozen', $status($stripped));
+    }
 }

@@ -283,6 +283,11 @@ ob_start(); ?>
                     </div>
 
                     <!-- Section: Integrity Issues -->
+                    <?php if (($sealedSinceCheck ?? 0) > 0): ?>
+                        <p class="mb-4 px-4 py-2 rounded-md bg-green-50 dark:bg-green-900/20 text-sm text-green-800 dark:text-green-300" role="status">
+                            <?= number_format($sealedSinceCheck) ?> issue row(s) sealed since this check are no longer listed. Run the Integrity Check again to update the status above.
+                        </p>
+                    <?php endif; ?>
                     <?php if (!empty($paginatedIssues)): ?>
                         <div class="bg-red-50 dark:bg-red-900/20 pt-3 px-5 pb-5 rounded-lg shadow">
                             <div class="flex justify-between items-center mb-4 border-b border-red-200 dark:border-red-700 pb-2">
