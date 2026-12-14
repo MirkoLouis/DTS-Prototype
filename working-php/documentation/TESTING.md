@@ -128,6 +128,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:job-heartbeat` | The heartbeat helper pings while a job runs and stops when the runner or the job is gone; runner.php cleans up after success and failure. |
 | `test:database-reconnect` | A long-running process re-opens its database connection after MySQL has dropped it, on Philippine time. |
 | `test:mysql-cli` | mysqldump and mysql run as argument arrays with no shell; errors are thrown and never written into the dump. |
+| `test:app-version` | The app version comes from the VERSION file, equals the README badge, accepts only MAJOR.MINOR.PATCH, and is compared as numbers (2.10.0 is newer than 2.9.9). |
 | `test:backup-service` | Backups go to their own folder, carry the database name, leave out queue and cache tables, restore deleted data, and expire by age (newest always kept). |
 | `test:restore-backup-job` | A restore first saves the current database, is recorded in the system audit log with counts, and notifies the admin; failures restore nothing. |
 | `test:backup-pin` | Downloading, restoring or deleting a backup needs the admin's Security PIN; wrong PINs lock out; backup actions are recorded in the audit log. |
