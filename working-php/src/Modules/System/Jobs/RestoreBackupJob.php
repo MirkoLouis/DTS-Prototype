@@ -2,6 +2,7 @@
 
 namespace App\Modules\System\Jobs;
 
+use App\Common\Config\AppVersion;
 use App\Common\Config\Config;
 use App\Common\Database\Database;
 use App\Common\Database\MysqlCli;
@@ -44,6 +45,29 @@ class RestoreBackupJob
             return;
         }
 
+        // The manifest is read before anything is saved or replaced; one that cannot be decrypted fails the restore here
+        try {
+            $current = AppVersion::current();
+            $manifest = BackupService::readManifest($zipPath, BackupService::password());
+        } catch (\Throwable $e) {
+            $this->recordFailure($e->getMessage());
+            $this->notify('Backup restore failed', "Restoring {$this->fileName} failed: {$e->getMessage()} Nothing was changed.", 'error');
+            throw $e;
+        }
+
+        // No manifest: made before manifests existed, so older and restored as before. A manifest without a valid version, or
+        // with a newer one, is refused: newer code may have written data this version cannot verify
+        $backupVersion = $manifest === null ? null : BackupService::manifestVersion($manifest);
+        if ($manifest !== null && $backupVersion === null) {
+            $invalid = $manifest['invalid'] ?? null;
+            $this->refuse('the backup manifest is unreadable' . (is_string($invalid) ? ": {$invalid}" : ''), null, $current);
+            return;
+        }
+        if ($backupVersion !== null && AppVersion::isNewer($backupVersion, $current)) {
+            $this->refuse('made by a newer version', $backupVersion, $current);
+            return;
+        }
+
         // A restore replaces every table, so first save what is about to be overwritten
         try {
             $safetyBackup = $this->safetyBackup();
@@ -81,6 +105,7 @@ class RestoreBackupJob
             'file' => $this->fileName,
             'user_id' => $this->userId,
             'safety_backup' => $safetyBackup,
+            'backup_app_version' => $backupVersion,
             'documents_before' => $before['documents'],
             'documents_after' => $after['documents'],
             'logs_before' => $before['logs'],
@@ -206,6 +231,27 @@ class RestoreBackupJob
             'safety_backup' => $safetyBackup,
             'reason' => $reason,
         ]);
+    }
+
+    /**
+     * Record and announce a restore refused because of the backup's manifest; nothing has been saved or replaced.
+     *
+     * @param ?string $backupVersion the newer version the backup names, or null when its manifest is unreadable
+     */
+    private function refuse(string $reason, ?string $backupVersion, string $current): void
+    {
+        SystemAuditService::record('backup_restore_refused', [
+            'file' => $this->fileName,
+            'user_id' => $this->userId,
+            'backup_app_version' => $backupVersion,
+            'app_version' => $current,
+            'reason' => $reason,
+        ]);
+
+        $message = $backupVersion !== null
+            ? "{$this->fileName} was made by version {$backupVersion}, which is newer than this server's version {$current}. Nothing was changed: update the server to version {$backupVersion} or later, then restore it."
+            : "{$this->fileName} has an unreadable manifest, so its version is unknown. Nothing was changed.";
+        $this->notify('Backup restore refused', $message, 'error');
     }
 
     /**

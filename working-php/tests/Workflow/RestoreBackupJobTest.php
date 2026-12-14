@@ -2,6 +2,7 @@
 
 namespace Tests\Workflow;
 
+use App\Common\Config\AppVersion;
 use App\Common\Config\Config;
 use App\Common\Database\Database;
 use App\Modules\System\BackupService;
@@ -9,6 +10,7 @@ use App\Modules\System\Jobs\CreateBackupJob;
 use App\Modules\System\Jobs\RestoreBackupJob;
 use App\Modules\System\SystemAuditService;
 use Tests\Support\Fixtures;
+use Tests\Support\TestFiles;
 use Tests\TestCase;
 
 /**
@@ -74,6 +76,164 @@ class RestoreBackupJobTest extends TestCase
         return $sql;
     }
 
+    // Archive a dump that must never run under the given manifest and password; returns the backup's name
+    private function backupWithManifest(?array $manifest, string $password): string
+    {
+        $dir = TestFiles::dir('restore-manifest');
+        file_put_contents("{$dir}/dump.sql", "DELETE FROM documents;\n");
+        BackupService::archive("{$dir}/dump.sql", BackupService::directory() . '/manifest-test.sql.zip', $password, $manifest);
+
+        return 'manifest-test.sql.zip';
+    }
+
+    // Archive the same never-run dump with a manifest.json written by hand, encrypted with the backup password
+    private function backupWithRawManifest(string $manifestText): string
+    {
+        $password = BackupService::password();
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open(BackupService::directory() . '/manifest-test.sql.zip', \ZipArchive::CREATE | \ZipArchive::OVERWRITE));
+        foreach (['dump.sql' => "DELETE FROM documents;\n", 'manifest.json' => $manifestText] as $name => $content) {
+            $zip->addFromString($name, $content);
+            $zip->setEncryptionName($name, \ZipArchive::EM_AES_256, $password);
+        }
+        $zip->close();
+
+        return 'manifest-test.sql.zip';
+    }
+
+    // Replace a real backup's manifest (null: drop it) by re-archiving its dump under the same name
+    private function rearchive(string $zipName, ?array $manifest): void
+    {
+        $zipPath = BackupService::directory() . '/' . $zipName;
+        $sqlPath = BackupService::extract($zipPath, TestFiles::dir('rearchive'), BackupService::password());
+        BackupService::archive($sqlPath, $zipPath, BackupService::password(), $manifest);
+    }
+
+    // The manifest of a backup made now on the test database, with the given fields replaced
+    private function manifestWith(array $fields): array
+    {
+        return array_replace(BackupService::manifest((string) Config::get('database', 'dbname'), new \DateTimeImmutable()), $fields);
+    }
+
+    // The newest notification of a user
+    private function lastNotification(int $userId): array
+    {
+        return Database::getInstance()->query(
+            'SELECT title, message, type FROM notifications WHERE user_id = :u ORDER BY id DESC LIMIT 1',
+            [':u' => $userId]
+        )->fetch();
+    }
+
+    // A backup made by a newer version is refused before anything is saved or replaced, and the admin is told which version to update to
+    public function test_newer_backup_is_refused_and_changes_nothing(): void
+    {
+        $document = Fixtures::submit();
+        $adminId = $this->fx['users']['admin'];
+        $backup = $this->backupWithManifest($this->manifestWith(['app_version' => '99.0.0']), BackupService::password());
+
+        (new RestoreBackupJob($backup, $adminId))->handle();
+
+        $this->assertTrue($this->documentExists($document['tracking_code']));
+        $this->assertSame([], $this->safetyBackups());
+        $this->assertSame([], $this->workingFolders());
+        $entry = $this->lastAuditEntry();
+        $this->assertSame('backup_restore_refused', $entry['event']);
+        $this->assertSame($backup, $entry['data']['file']);
+        $this->assertSame($adminId, $entry['data']['user_id']);
+        $this->assertSame('99.0.0', $entry['data']['backup_app_version']);
+        $this->assertSame(AppVersion::current(), $entry['data']['app_version']);
+        $this->assertSame('made by a newer version', $entry['data']['reason']);
+        $this->assertSame([], SystemAuditService::verify()['bad_lines']);
+
+        $notification = $this->lastNotification($adminId);
+        $this->assertSame('Backup restore refused', $notification['title']);
+        $this->assertSame('error', $notification['type']);
+        $this->assertStringContainsString('99.0.0', $notification['message']);
+        $this->assertStringContainsString(AppVersion::current(), $notification['message']);
+        $this->assertStringContainsString('Nothing was changed', $notification['message']);
+    }
+
+    // A manifest that names no valid version, or is too large to read, is refused the same way: its version is unknown
+    public function test_unreadable_manifest_is_refused(): void
+    {
+        $adminId = $this->fx['users']['admin'];
+        $cases = [
+            'not a version' => fn () => $this->backupWithManifest($this->manifestWith(['app_version' => 'not a version']), BackupService::password()),
+            'over 64 KiB' => fn () => $this->backupWithRawManifest(json_encode(['app_version' => '2.7.0', 'padding' => str_repeat('x', 70000)])),
+        ];
+        foreach ($cases as $case => $makeBackup) {
+            $document = Fixtures::submit();
+            $backup = $makeBackup();
+
+            (new RestoreBackupJob($backup, $adminId))->handle();
+
+            $this->assertTrue($this->documentExists($document['tracking_code']), $case);
+            $this->assertSame([], $this->safetyBackups(), $case);
+            $entry = $this->lastAuditEntry();
+            $this->assertSame('backup_restore_refused', $entry['event'], $case);
+            $this->assertNull($entry['data']['backup_app_version'], $case);
+            $this->assertStringContainsString('unreadable', $entry['data']['reason'], $case);
+            $notification = $this->lastNotification($adminId);
+            $this->assertSame('Backup restore refused', $notification['title'], $case);
+            $this->assertStringContainsString('unreadable manifest', $notification['message'], $case);
+        }
+    }
+
+    // A manifest the configured password cannot decrypt fails the restore before the safety backup is made
+    public function test_manifest_with_the_wrong_password_fails_before_the_safety_backup(): void
+    {
+        $document = Fixtures::submit();
+        $adminId = $this->fx['users']['admin'];
+        $backup = $this->backupWithManifest($this->manifestWith([]), 'a different password');
+
+        try {
+            (new RestoreBackupJob($backup, $adminId))->handle();
+            $this->fail('A backup whose manifest cannot be decrypted was restored.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('BACKUP_PASSWORD', $e->getMessage());
+        }
+
+        $entry = $this->lastAuditEntry();
+        $this->assertSame('backup_restore_failed', $entry['event']);
+        $this->assertStringContainsString('BACKUP_PASSWORD', $entry['data']['reason']);
+        $this->assertSame([], $this->safetyBackups());
+        $this->assertTrue($this->documentExists($document['tracking_code']));
+        $notification = $this->lastNotification($adminId);
+        $this->assertSame('Backup restore failed', $notification['title']);
+        $this->assertSame('error', $notification['type']);
+    }
+
+    // A backup made by an older version restores as before, and the record names its version
+    public function test_older_backup_restores(): void
+    {
+        [$backup, $first, $second] = $this->backupThenAddDocument();
+        $this->rearchive($backup, $this->manifestWith(['app_version' => '2.7.0']));
+
+        (new RestoreBackupJob($backup, $this->fx['users']['admin']))->handle();
+
+        $this->assertTrue($this->documentExists($first['tracking_code']));
+        $this->assertFalse($this->documentExists($second['tracking_code']));
+        $entry = $this->lastAuditEntry();
+        $this->assertSame('backup_restored', $entry['event']);
+        $this->assertSame('2.7.0', $entry['data']['backup_app_version']);
+    }
+
+    // A backup made before manifests existed restores as before, recorded with its version unknown
+    public function test_backup_without_a_manifest_restores_as_version_unknown(): void
+    {
+        [$backup, $first, $second] = $this->backupThenAddDocument();
+        $this->rearchive($backup, null);
+
+        (new RestoreBackupJob($backup, $this->fx['users']['admin']))->handle();
+
+        $this->assertTrue($this->documentExists($first['tracking_code']));
+        $this->assertFalse($this->documentExists($second['tracking_code']));
+        $entry = $this->lastAuditEntry();
+        $this->assertSame('backup_restored', $entry['event']);
+        $this->assertArrayHasKey('backup_app_version', $entry['data']);
+        $this->assertNull($entry['data']['backup_app_version']);
+    }
+
     // Before anything is overwritten, the current database is saved as a pre-restore backup
     public function test_restore_first_saves_the_current_database(): void
     {
@@ -106,6 +266,7 @@ class RestoreBackupJobTest extends TestCase
         $this->assertSame($this->safetyBackups()[0], $entry['data']['safety_backup']);
         $this->assertSame(2, $entry['data']['documents_before']);
         $this->assertSame(1, $entry['data']['documents_after']);
+        $this->assertSame(AppVersion::current(), $entry['data']['backup_app_version']);
         $this->assertSame([], SystemAuditService::verify()['bad_lines']);
 
         // One newer document is gone, so the notification is a warning that says so
