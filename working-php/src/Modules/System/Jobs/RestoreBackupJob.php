@@ -170,7 +170,7 @@ class RestoreBackupJob
         // Take the dump out of the archive into a working folder, feed it to the mysql client, and never leave the plain SQL file behind
         $workingDir = BackupService::workingDirectory();
         try {
-            $filePath = BackupService::extract($zipPath, $workingDir, (string) Config::get('app', 'backup_password', ''));
+            $filePath = BackupService::extract($zipPath, $workingDir, BackupService::password());
             MysqlCli::run('mysql', [], $filePath);
         } finally {
             BackupService::removeWorkingDirectory($workingDir);

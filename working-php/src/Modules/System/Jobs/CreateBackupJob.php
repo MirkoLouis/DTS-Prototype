@@ -22,10 +22,13 @@ class CreateBackupJob
      * Dump the database into a zip in the backup folder, then expire backups past the age limit.
      *
      * @return string file name of the backup zip
-     * @throws \RuntimeException when the dump fails; no backup file is left behind
+     * @throws \RuntimeException when BACKUP_PASSWORD is empty or the dump fails; no backup file is left behind
      */
     public function handle(): string
     {
+        // Checked before anything is dumped, so no plain copy of the database is ever written
+        $password = BackupService::requirePassword();
+
         ini_set('memory_limit', '2G');
         set_time_limit(BackupService::JOB_TIME_LIMIT_SECONDS);
 
@@ -44,10 +47,6 @@ class CreateBackupJob
         // A failed dump or a failed archive leaves no file that could be mistaken for a backup
         try {
             MysqlCli::run('mysqldump', $this->dumpArguments($database), null, $filePath);
-            $password = (string) Config::get('app', 'backup_password', '');
-            if ($password === '') {
-                error_log("BACKUP_PASSWORD is not set: backup {$filename}.zip is stored unencrypted.");
-            }
             BackupService::archive($filePath, $zipPath, $password);
         } finally {
             // The plain SQL file is only an intermediate step, whether or not the backup succeeded

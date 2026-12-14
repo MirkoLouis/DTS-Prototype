@@ -47,14 +47,16 @@ class BackupManagerController
             exit;
         }
 
-        // Tell the admin when new backups would be written unencrypted
-        $encryptionWarning = BackupService::encryptionWarning((string) \App\Common\Config\Config::get('app', 'backup_password', ''));
+        // Without a backup password no backup can be written, so the page says why and disables Create
+        $passwordMissing = BackupService::password() === '';
 
         require BASE_PATH . '/src/Views/admin/backups.php';
     }
 
     public function create()
     {
+        $this->refuseWithoutPassword();
+
         (new QueueService())->dispatch(\App\Modules\System\Jobs\CreateBackupJob::class);
 
         SystemAuditService::record('backup_requested', ['user_id' => (int) $_SESSION['user_id']]);
@@ -124,6 +126,9 @@ class BackupManagerController
     {
         $safeFileName = $this->safeFileName($fileName);
 
+        // A restore first backs up the current database, which needs the password; checked before the PIN is used
+        $this->refuseWithoutPassword();
+
         // A restore replaces the whole database, so the admin proves who they are
         if (!$this->confirmedWithPin('Restore backup', $safeFileName)) {
             header('Location: /system/backups');
@@ -136,6 +141,20 @@ class BackupManagerController
         (new QueueService())->dispatch(\App\Modules\System\Jobs\RestoreBackupJob::class, [$safeFileName, $userId]);
 
         $_SESSION['success'] = 'Restore job has been queued. The current database is backed up first, and you will be notified when the restore finishes.';
+        header('Location: /system/backups');
+        exit;
+    }
+
+    /**
+     * Send the admin back with the reason when no backup password is configured; nothing is queued or recorded.
+     */
+    private function refuseWithoutPassword(): void
+    {
+        if (BackupService::password() !== '') {
+            return;
+        }
+
+        $_SESSION['error'] = BackupService::PASSWORD_MISSING_MESSAGE;
         header('Location: /system/backups');
         exit;
     }

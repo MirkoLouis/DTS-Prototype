@@ -171,7 +171,7 @@ Files:
 | :--- | :--- |
 | `storage/sessions/` | PHP sessions |
 | `storage/checkpoints/` | Daily signed chain-head checkpoints |
-| `storage/app/backups/` | Zipped `mysqldump` backups (AES-256 when `BACKUP_PASSWORD` is set), kept `BACKUP_KEEP_DAYS` |
+| `storage/app/backups/` | Zipped `mysqldump` backups, AES-256 with `BACKUP_PASSWORD` (none are made without it), kept `BACKUP_KEEP_DAYS` |
 | `storage/logs/` | `navigation.log`, `worker.log`, `system-audit.log` (HMAC-chained) |
 | `cache/responses/` | Full-page HTML cache |
 | `cache/integrity-check-result.json` | Last integrity check result |

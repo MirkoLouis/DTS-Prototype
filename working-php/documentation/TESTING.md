@@ -131,6 +131,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:backup-service` | Backups go to their own folder, carry the database name, leave out queue and cache tables, restore deleted data, and expire by age (newest always kept). |
 | `test:restore-backup-job` | A restore first saves the current database, is recorded in the system audit log with counts, and notifies the admin; failures restore nothing. |
 | `test:backup-pin` | Downloading, restoring or deleting a backup needs the admin's Security PIN; wrong PINs lock out; backup actions are recorded in the audit log. |
+| `test:backup-password-required` | Without BACKUP_PASSWORD no backup is written: the backup job refuses before dumping, Create and Restore queue nothing, and the backups page disables Create and says why. |
 | `test:account-password` | Self-service password change with lockout, the default-password reminder, and the 10-character rule for passwords and Security PINs. |
 | `test:pjax-redirect` | A redirect during in-app navigation is announced in X-PJAX-Location instead of being followed, so its flash message survives. |
 | `test:nginx-error-page` | The static gateway error page exists, is self-contained, satisfies the Content Security Policy, and every NGINX config routes 502, 503 and 504 to it (live NGINX not exercised). |

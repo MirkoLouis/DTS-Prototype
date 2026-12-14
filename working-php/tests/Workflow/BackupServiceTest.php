@@ -491,24 +491,14 @@ class BackupServiceTest extends TestCase
         $zip->close();
     }
 
-    // Without a backup password the admin is told that backups are stored unencrypted; with one, nothing is shown
-    public function test_missing_backup_password_gives_a_warning(): void
-    {
-        $this->assertNull(BackupService::encryptionWarning('correct horse'));
-
-        $warning = BackupService::encryptionWarning('');
-        $this->assertStringContainsString('BACKUP_PASSWORD', $warning);
-        $this->assertStringContainsString('unencrypted', $warning);
-    }
-
-    // The backups page shows no warning while a backup password is configured
-    public function test_backups_page_shows_no_warning_when_a_password_is_set(): void
+    // The test configuration has a backup password, so backups can be made (BackupPasswordRequiredTest covers none)
+    public function test_backups_page_shows_no_notice_when_a_password_is_set(): void
     {
         $client = \Tests\Support\HttpClient::start();
         $client->loginAs('admin');
         $response = $client->get('/system/backups');
 
         $this->assertSame(200, $response['status']);
-        $this->assertStringNotContainsString('stored unencrypted', $response['body']);
+        $this->assertStringNotContainsString('Backups are disabled', $response['body']);
     }
 }

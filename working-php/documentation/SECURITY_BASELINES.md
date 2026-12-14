@@ -15,7 +15,7 @@ The settings and habits the developers recommend for any server that holds real 
 | `BACKUP_PASSWORD` | Encrypts backup archives with AES-256 | You choose it and type it into `.env` |
 | `DB_PASSWORD` | The database account | You set it in MySQL and in `.env` |
 
-- **Set `BACKUP_PASSWORD` before the first backup.** Without it backups are still made, unencrypted, and the Backups page shows a warning. A backup holds password hashes, wrapped signing keys and clients' contact details.
+- **Set `BACKUP_PASSWORD` before the first backup.** Without it no backup is made: the Backups page disables **Create Database Backup Now** and says why, Create and Restore are refused, and the daily backup fails with the same reason. Backups made unencrypted before this rule can still be restored and downloaded. A backup holds password hashes, wrapped signing keys and clients' contact details.
 - **Keep a copy of all of them away from the server** (a sealed envelope or a password manager). A backup cannot be restored without the password it was made with. Replacing `SYSTEM_SIGNING_SECRET` or `APP_INTEGRITY_KEY` makes existing log entries, checkpoints or audit lines fail verification, so the scripts refuse to overwrite a key unless you pass `--force`.
 - **`APP_INTEGRITY_KEY` now also protects the document chains.** If it is lost, the existing entry and chain seals can no longer be verified and every document fails the pre-action check, so keep the backup copy of `.env` (or at least this key) away from the server. Rotating the key means re-sealing everything: `php scripts/seal-chains.php --overwrite-existing-seals --database=<name>` after an Integrity Check that reports 100 %, and the system audit log (also keyed) then fails verification for its existing lines. Without a valid key the worker and `composer run dev`/`prod` do not start.
 - **Only the account that runs the app may read `.env`:** `chmod 600 working-php/.env`. NGINX serves `working-php/public/` only and refuses dot-files, so `.env` is never reachable from a browser.
@@ -83,7 +83,7 @@ Security depends on the worker: it writes the daily checkpoint and runs integrit
 ## 8. Check after install or update
 
 1. `php scripts/generate-keys.php --system` and `--integrity` both answer "already present" (the keys exist).
-2. `BACKUP_PASSWORD` is set: open **Backups**; no "stored unencrypted" warning is shown.
+2. `BACKUP_PASSWORD` is set: open **Backups**; no "Backups are disabled" notice is shown and **Create Database Backup Now** can be clicked.
 3. Restart `composer run prod` (or `composer run dev` on a development machine). Everyone signs in again once after an update that moved the sessions.
 4. Open **Backups** through the menu, without reloading the page, and delete a backup you no longer need: it asks for your PIN.
 5. Run **Integrity Check**: 100 %, 0 invalid entry seals, 0 chain seal mismatches, and "System audit log: intact".

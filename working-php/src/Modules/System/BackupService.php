@@ -28,6 +28,41 @@ class BackupService
     // releases each lock when the process ends, however it ends
     private static array $workingDirectoryLocks = [];
 
+    // Under the test suite only, this environment variable set to 1 makes BACKUP_PASSWORD count as empty, so a test can
+    // run without one (the same pattern as IntegrityKey::TEST_OVERRIDE_VARIABLE). A switch rather than an empty
+    // value, because proc_open drops empty environment variables and the test server would never see one
+    public const TEST_NO_PASSWORD_VARIABLE = 'DTS_TEST_NO_BACKUP_PASSWORD';
+
+    // Why no backup is written: shown on the backups page, given back by Create and Restore, and thrown by the job
+    public const PASSWORD_MISSING_MESSAGE = 'Backups are disabled until BACKUP_PASSWORD is set in .env: they are only written encrypted. Set it, keep a copy of it away from this server, and try again.';
+
+    /**
+     * The password that encrypts backup archives (AES-256), or '' when none is configured.
+     */
+    public static function password(): string
+    {
+        if (Config::isTesting() && getenv(self::TEST_NO_PASSWORD_VARIABLE) === '1') {
+            return '';
+        }
+
+        return (string) Config::get('app', 'backup_password', '');
+    }
+
+    /**
+     * The backup password; no backup may be written without one.
+     *
+     * @throws \RuntimeException when BACKUP_PASSWORD is empty
+     */
+    public static function requirePassword(): string
+    {
+        $password = self::password();
+        if ($password === '') {
+            throw new \RuntimeException(self::PASSWORD_MISSING_MESSAGE);
+        }
+
+        return $password;
+    }
+
     /**
      * The folder backups are stored in, created when missing.
      *
@@ -182,18 +217,6 @@ class BackupService
         $label = preg_replace('/[^A-Za-z0-9-]/', '', $label);
 
         return $database . '_' . ($label !== '' ? $label . '_' : '') . $at->format('Y_m_d_His') . '_' . $documentCount . '.sql';
-    }
-
-    /**
-     * The warning to show the admin when backups are not encrypted, or null when a password is set.
-     */
-    public static function encryptionWarning(string $password): ?string
-    {
-        if ($password !== '') {
-            return null;
-        }
-
-        return 'Backups are stored unencrypted. Set BACKUP_PASSWORD in .env to encrypt new backups, and keep a copy of it away from this server.';
     }
 
     /**

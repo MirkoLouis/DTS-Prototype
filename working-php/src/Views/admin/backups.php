@@ -11,15 +11,15 @@
         <div class="flex justify-end mb-6">
             <form id="create-backup-form" action="/system/backups/create" method="POST">
     <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?? '' ?>">
-                <button id="create-backup-button" type="submit" class="inline-flex items-center px-4 py-2 bg-accent-1 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-accent-1-hover transition">
+                <button id="create-backup-button" type="submit"<?= $passwordMissing ? ' disabled' : '' ?> class="inline-flex items-center px-4 py-2 bg-accent-1 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-accent-1-hover disabled:opacity-25 transition">
                     Create Database Backup Now
                 </button>
             </form>
         </div>
 
-        <?php if (!empty($encryptionWarning)): ?>
-            <div class="mb-4 p-4 bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200 rounded-lg" role="alert">
-                <?= e($encryptionWarning) ?>
+        <?php if ($passwordMissing): ?>
+            <div class="mb-4 p-4 bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200 rounded-lg" role="alert">
+                <?= e(\App\Modules\System\BackupService::PASSWORD_MISSING_MESSAGE) ?>
             </div>
         <?php endif; ?>
 
