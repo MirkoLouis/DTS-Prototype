@@ -11,9 +11,10 @@ if ($groupTotal === 0) {
 }
 $csrfToken = htmlspecialchars($_SESSION['csrf_token'] ?? '');
 ?>
+<?php // Styled like the Verification Status list above it: centred caption like "Chain Integrity", text-xs rows ?>
 <div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 text-left">
-    <h3 class="text-sm font-bold text-gray-800 dark:text-gray-100 mb-2">Documents with missing seals</h3>
-    <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+    <h3 class="text-sm text-gray-500 dark:text-gray-400 text-center mb-2">Documents with missing seals</h3>
+    <dl class="text-xs grid grid-cols-2 gap-x-3 gap-y-1">
         <dt class="text-gray-500 dark:text-gray-400">Expected (from before sealing)</dt>
         <dd class="text-right font-mono"><?= number_format((int) $sealing['expected']) ?></dd>
         <dt class="text-gray-500 dark:text-gray-400">Expected, matches the checkpoint</dt>
