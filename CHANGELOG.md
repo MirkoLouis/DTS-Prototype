@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-15
+
+**Version:** 2.7.23
+
+### Added
+- **Backups carry a manifest.** Every backup zip (daily, manual and the pre-restore safety backup) holds `manifest.json` beside the dump: `app_version`, `log_format` (2), `chain_seal_format` (2), `created_at` (ISO 8601, +08:00) and `database`. It is encrypted with `BACKUP_PASSWORD` like the dump, so it cannot be read or edited without the password.
+- **A restore refuses a backup made by a newer version.** The manifest is read before anything is saved or replaced. A newer `app_version` (compared as numbers: 2.10.0 is newer than 2.9.9), or a manifest that is unreadable (not JSON, not an object, over 64 KiB, no valid version), is refused: no safety backup, nothing replaced, `backup_restore_refused` in the system audit log, and a "Backup restore refused" notification naming both versions. A manifest that cannot be decrypted fails the restore (`backup_restore_failed`, naming `BACKUP_PASSWORD`) before the safety backup. Same or older versions, and backups without a manifest (2.7.22 and earlier, version unknown), restore as before; `backup_restored` records `backup_app_version`.
+- **`working-php/VERSION`** is the single source of the app version (`AppVersion`); a test keeps the README badge equal to it.
+- `CHAIN_SEAL.md`, "Formats are versioned, never re-hashed": hashed and signed formats are never changed in place, the plan for `document_logs.format_version`, the manifest, what a restore rolls back, and why "Checkpoint heads missing" rises after restoring an older backup. The admin manual describes the refusal.
+
+### Changed
+- `BackupService::extract()` accepts one `.sql` file plus at most one `manifest.json`, and extracts only the `.sql`; anything else is still "unexpected contents". Versions before 2.7.23 accept exactly one file, so they refuse a backup with a manifest.
+- `HashChainService::LOG_FORMAT_VERSION` and `ChainSealService::CHAIN_SEAL_VERSION` (both 2) name the current formats; the `chain_seals_upgraded` records use the constant.
+
+### Tests
+- `AppVersionTest`: the VERSION file, the README badge, `MAJOR.MINOR.PATCH` only, numeric comparison, missing or invalid file refused.
+- `BackupServiceTest`: the manifest's fields and encryption, no manifest reads as none, extract takes only the dump and refuses extra, nested or doubled entries, unreadable and undecryptable manifests.
+- `RestoreBackupJobTest`: a newer or unreadable manifest is refused with nothing changed and no safety backup; an undecryptable one fails before the safety backup; older and manifest-less backups restore with their version recorded.
+
 ## 2026-12-14
 
 **Version:** 2.7.22
