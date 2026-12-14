@@ -216,11 +216,19 @@ ob_start(); ?>
 
                                     <?php // Documents with missing seals, sorted by the check, and the actions to seal them ?>
                                     <?php
-                                    // Review documents queued for sealing (or sealed since the check) are no longer counted
+                                    // Documents queued for sealing (or sealed since the check) are no longer counted
                                     if (!empty($integrityCheckResult['sealing'])) {
-                                        $liveReview = \App\Modules\Integrity\ReviewList::visible((string) $integrityCheckResult['sealing']['check_id']);
+                                        $sealingCheckId = (string) $integrityCheckResult['sealing']['check_id'];
+                                        $liveReview = \App\Modules\Integrity\ReviewList::visible($sealingCheckId);
                                         if ($liveReview !== null) {
                                             $integrityCheckResult['sealing']['review'] = count($liveReview);
+                                        }
+                                        $liveSealable = \App\Modules\Integrity\SealableList::current($sealingCheckId);
+                                        if ($liveSealable !== null) {
+                                            $checkpointCount = count($liveSealable['checkpoint_ids']);
+                                            $integrityCheckResult['sealing']['expected'] = count($liveSealable['document_ids']) - $checkpointCount;
+                                            $integrityCheckResult['sealing']['expected_checkpoint'] = $checkpointCount;
+                                            $integrityCheckResult['sealing']['queued'] = $liveSealable['queued'];
                                         }
                                     }
                                     ?>

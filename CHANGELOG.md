@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-14
+
+**Version:** 2.7.21
+
+### Changed
+- **Seal N documents** cannot be queued twice: while its job runs, System Overview shows "Sealing N documents in the background" instead of the button, and a second request is refused. When the job ends, sealed documents leave the counts and skipped ones stay; a failed job leaves the list as it was.
+- The sealing state files (`integrity-sealable.json`, `integrity-review.json`) are read and changed under a file lock through one helper, `LockedJsonFile`, so a request never sees a half-written file and a request and a job never lose each other's change.
+
+### Tests
+- `LockedJsonFileTest`: two processes changing one file lose no change; queued bulk seal refused a second time; the job settles or releases the sealable list.
+
 ## 2026-12-12
 
 **Version:** 2.7.20

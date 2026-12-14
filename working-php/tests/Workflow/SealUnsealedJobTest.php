@@ -10,6 +10,7 @@ use App\Modules\Integrity\Jobs\ChainCheckpointJob;
 use App\Modules\Integrity\Jobs\IntegrityCheckJob;
 use App\Modules\Integrity\Jobs\SealUnsealedJob;
 use App\Modules\Integrity\ReviewList;
+use App\Modules\Integrity\SealableList;
 use App\Modules\System\SystemAuditService;
 use Tests\Support\Fixtures;
 use Tests\Support\IntegrityAudit;
@@ -321,6 +322,42 @@ class SealUnsealedJobTest extends TestCase
             $this->fail('The job must fail without the key.');
         } catch (\RuntimeException $e) {
             $this->assertSame([(int) $first['id'], (int) $second['id']], array_column(ReviewList::visible($checkId), 0));
+        }
+    }
+
+    /**
+     * When a bulk job ends, sealed documents leave the sealable list, skipped ones stay, and the list can be queued again.
+     */
+    public function test_bulk_job_settles_the_sealable_list(): void
+    {
+        [$first, $second, $checkId] = $this->twoOldUnsealedAndACheck();
+        Database::getInstance()->query("UPDATE documents SET title = 'edited after the check' WHERE id = :id", [':id' => $second['id']]);
+        $this->assertSame(SealableList::QUEUED, SealableList::queue($checkId));
+        $this->assertSame(SealableList::ALREADY_QUEUED, SealableList::queue($checkId));
+
+        (new SealUnsealedJob($checkId, $this->fx['users']['admin']))->handle();
+
+        $list = SealableList::current($checkId);
+        $this->assertSame([(int) $second['id']], $list['document_ids']);
+        $this->assertFalse($list['queued']);
+    }
+
+    /**
+     * A bulk job that fails releases the list unchanged, so it can be queued again.
+     */
+    public function test_failed_bulk_job_releases_the_list(): void
+    {
+        [$first, $second, $checkId] = $this->twoOldUnsealedAndACheck();
+        SealableList::queue($checkId);
+        putenv(IntegrityKey::TEST_OVERRIDE_VARIABLE . '=' . IntegrityKey::TEST_NO_KEY);
+
+        try {
+            (new SealUnsealedJob($checkId, $this->fx['users']['admin']))->handle();
+            $this->fail('The job must fail without the key.');
+        } catch (\RuntimeException $e) {
+            $list = SealableList::current($checkId);
+            $this->assertEqualsCanonicalizing([(int) $first['id'], (int) $second['id']], $list['document_ids']);
+            $this->assertFalse($list['queued']);
         }
     }
 }

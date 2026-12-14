@@ -2,8 +2,6 @@
 
 namespace App\Modules\Integrity;
 
-use App\Common\Utils\LockedJsonFile;
-use App\Modules\Integrity\Jobs\IntegrityCheckJob;
 use App\Modules\Integrity\Jobs\SealUnsealedJob;
 use App\Modules\System\QueueService;
 use App\Modules\Users\PinConfirmationService;
@@ -30,16 +28,25 @@ class SealUnsealedController
         if ($refusal !== null) {
             $this->back('error', $refusal);
         }
-        $documentIds = $checkId === '' ? null : $this->newestCheckDocumentIds($checkId);
-        if ($documentIds === null) {
+        // Marked queued in one locked step, so a second request (another tab, a double submit) is refused
+        $outcome = $checkId === '' ? SealableList::STALE : SealableList::queue($checkId);
+        if ($outcome === SealableList::STALE) {
             $this->back('error', 'The integrity check result is out of date. Run the Integrity Check again.');
         }
-        if ($documentIds === []) {
+        if ($outcome === SealableList::EMPTY) {
             $this->back('error', 'The newest Integrity Check found nothing to seal.');
+        }
+        if ($outcome === SealableList::ALREADY_QUEUED) {
+            $this->back('error', 'These documents are already being sealed. You will be notified when it finishes.');
         }
 
         // The job gets only the check and the requester: the PIN never leaves this request
-        (new QueueService())->dispatch(SealUnsealedJob::class, [$checkId, $userId]);
+        try {
+            (new QueueService())->dispatch(SealUnsealedJob::class, [$checkId, $userId]);
+        } catch (\Throwable $e) {
+            SealableList::settle($checkId, []);
+            throw $e;
+        }
 
         $this->back('success', 'Sealing started. You will be notified when it finishes.');
     }
@@ -116,19 +123,6 @@ class SealUnsealedController
             throw $e;
         }
         $this->back('success', 'Sealing ' . count($ids) . ' review document(s) started. You will be notified when it finishes.');
-    }
-
-    /**
-     * The sealable document ids of the given check, or null when it is not the check the current list came from.
-     */
-    private function newestCheckDocumentIds(string $checkId): ?array
-    {
-        $list = LockedJsonFile::read(IntegrityCheckJob::sealablePath());
-        if (!is_array($list) || ($list['check_id'] ?? null) !== $checkId) {
-            return null;
-        }
-
-        return (array) ($list['document_ids'] ?? []);
     }
 
     /**

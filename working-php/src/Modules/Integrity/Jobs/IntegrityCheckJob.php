@@ -96,6 +96,7 @@ class IntegrityCheckJob
             $sealingContext = $sealConfigured ? UnsealedDocumentClassifier::context() : null;
             $sealingCounts = array_fill_keys([UnsealedDocumentClassifier::EXPECTED, UnsealedDocumentClassifier::EXPECTED_CHECKPOINT, UnsealedDocumentClassifier::REVIEW, UnsealedDocumentClassifier::REFUSED], 0);
             $sealableDocumentIds = [];
+            $checkpointDocumentIds = [];
             $reviewTrackingCodes = [];
             // Every review document (not capped): the review modal pages through it and may seal any of them
             $reviewDocuments = [];
@@ -215,6 +216,9 @@ class IntegrityCheckJob
                             $sealingCounts[$classification['group']]++;
                             if (in_array($classification['group'], UnsealedDocumentClassifier::SEALABLE, true)) {
                                 $sealableDocumentIds[] = (int) $docId;
+                                if ($classification['group'] === UnsealedDocumentClassifier::EXPECTED_CHECKPOINT) {
+                                    $checkpointDocumentIds[] = (int) $docId;
+                                }
                             } elseif ($classification['group'] === UnsealedDocumentClassifier::REVIEW) {
                                 $reviewDocuments[] = [(int) $docId, $documentData['tracking_code'], $classification['reason']];
                                 if (count($reviewTrackingCodes) < self::MAX_TRACKED_MISMATCHES) {
@@ -318,7 +322,7 @@ class IntegrityCheckJob
             }
             file_put_contents(self::resultPath(), json_encode($results));
             // Replaced by every check, so a seal request can only act on the newest check's list
-            \App\Common\Utils\LockedJsonFile::write(self::sealablePath(), ['check_id' => $this->integrityCheckId, 'document_ids' => $sealableDocumentIds]);
+            \App\Modules\Integrity\SealableList::write($this->integrityCheckId, $sealableDocumentIds, $checkpointDocumentIds);
             \App\Modules\Integrity\ReviewList::write($this->integrityCheckId, $reviewDocuments);
 
             $db->query("UPDATE integrity_checks SET status = 'completed', progress = 100, results = :res, updated_at = NOW() WHERE id = :id", [

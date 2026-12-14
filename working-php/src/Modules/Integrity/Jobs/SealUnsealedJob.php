@@ -3,10 +3,10 @@
 namespace App\Modules\Integrity\Jobs;
 
 use App\Common\Config\Config;
-use App\Common\Utils\LockedJsonFile;
 use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\ChainVerificationService;
 use App\Modules\Integrity\ReviewList;
+use App\Modules\Integrity\SealableList;
 use App\Modules\Integrity\UnsealedDocumentClassifier;
 use App\Modules\Notifications\NotificationService;
 use App\Modules\System\SystemAuditService;
@@ -69,16 +69,20 @@ class SealUnsealedJob
             // Review documents go back to the list (a document that was sealed is no longer missing a seal at the next check).
             if ($review) {
                 ReviewList::settle($this->checkId, $documentIds, []);
+            } else {
+                SealableList::settle($this->checkId, []);
             }
             $this->notify('Sealing failed', 'Sealing stopped with an error: ' . $e->getMessage() . '. Nothing after the failed batch was sealed. Run the Integrity Check again to see what is left.', 'error');
             throw $e;
         }
         $refusedCodes = array_column($stats['refused'], 0);
         $skipped = $stats['skipped'] - count($alreadySealed);
+        // Sealed now or before: they leave the list; skipped or refused ones stay (review: come back)
+        $sealedIds = array_merge(array_keys(array_diff($accepted, $refusedCodes)), $alreadySealed);
         if ($review) {
-            // Sealed now or before: they leave the list; skipped or refused ones come back
-            $sealedIds = array_keys(array_diff($accepted, $refusedCodes));
-            ReviewList::settle($this->checkId, $documentIds, array_merge($sealedIds, $alreadySealed));
+            ReviewList::settle($this->checkId, $documentIds, $sealedIds);
+        } else {
+            SealableList::settle($this->checkId, $sealedIds);
         }
 
         SystemAuditService::record('chain_seals_written', [
@@ -114,12 +118,7 @@ class SealUnsealedJob
             return $reviewIds === null ? null : array_values(array_intersect($reviewIds, array_map('intval', $this->selectedIds)));
         }
 
-        $list = LockedJsonFile::read(IntegrityCheckJob::sealablePath());
-        if ($list === null || ($list['check_id'] ?? null) !== $this->checkId) {
-            return null;
-        }
-
-        return array_map('intval', (array) ($list['document_ids'] ?? []));
+        return SealableList::current($this->checkId)['document_ids'] ?? null;
     }
 
     /**

@@ -326,4 +326,23 @@ class SealUnsealedTest extends TestCase
 
         $this->assertCount(1, $this->queuedSealJobs());
     }
+
+    /**
+     * A queued bulk seal replaces the button with a running notice and cannot be queued a second time.
+     */
+    public function test_queued_bulk_seal_is_not_queued_twice(): void
+    {
+        [, , $checkId] = $this->checkWithBothGroups();
+        $client = $this->admin();
+
+        $client->post(self::BULK_URL, ['check_id' => $checkId, 'pin' => TestDatabase::PIN]);
+        $body = $client->get('/system-overview')['body'];
+        $this->assertStringNotContainsString('action="/system-health/seal-unsealed"', $body);
+        $this->assertStringContainsString('Sealing 1 document in the background', $body);
+
+        $client->post(self::BULK_URL, ['check_id' => $checkId, 'pin' => TestDatabase::PIN]);
+
+        $this->assertCount(1, $this->queuedSealJobs());
+        $this->assertStringContainsString('These documents are already being sealed.', $client->get('/system-overview')['body']);
+    }
 }

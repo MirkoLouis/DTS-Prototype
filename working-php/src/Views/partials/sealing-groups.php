@@ -2,7 +2,7 @@
 /**
  * Documents with missing seals, sorted by the newest Integrity Check, with the actions to seal them.
  *
- * Expects $sealing: the check result's `sealing` array (not null).
+ * Expects $sealing: the check result's `sealing` array (not null); `queued` true while a bulk seal job runs.
  */
 $sealableCount = (int) $sealing['expected'] + (int) $sealing['expected_checkpoint'];
 $groupTotal = $sealableCount + (int) $sealing['review'] + (int) $sealing['refused'];
@@ -24,7 +24,9 @@ $csrfToken = htmlspecialchars($_SESSION['csrf_token'] ?? '');
         <dd class="text-right font-mono <?= $sealing['refused'] > 0 ? 'text-red-500 font-bold' : '' ?>"><?= number_format((int) $sealing['refused']) ?></dd>
     </dl>
 
-    <?php if ($sealableCount > 0): ?>
+    <?php if ($sealableCount > 0 && !empty($sealing['queued'])): ?>
+        <p class="mt-3 w-full px-4 py-2 text-center text-sm font-semibold text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded-md" role="status">Sealing <?= number_format($sealableCount) ?> document<?= $sealableCount === 1 ? '' : 's' ?> in the background. You will be notified when it finishes.</p>
+    <?php elseif ($sealableCount > 0): ?>
         <form action="/system-health/seal-unsealed" method="POST" class="sign-action mt-3" data-message="Enter your Security PIN to seal <?= number_format($sealableCount) ?> document(s) from the newest Integrity Check.">
             <input type="hidden" name="csrf_token" value="<?= $csrfToken ?>">
             <input type="hidden" name="check_id" value="<?= htmlspecialchars((string) $sealing['check_id']) ?>">
