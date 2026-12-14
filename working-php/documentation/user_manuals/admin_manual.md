@@ -69,7 +69,7 @@ If you are still using the default password, or an administrator set it, you get
 ### 4.2 System Health & Integrity Monitoring (`/system-overview`)
 
 1. **Running a Full System Audit:**
-   - Navigate to `/system-overview` and click **Run Integrity Check**.
+   - Navigate to `/system-overview` and click **Run Integrity Check**. Only one check runs at a time, on the server: while it runs, System Overview always shows its progress (also after the Back button, in another tab, or after the browser was closed), and clicking the button again shows the same check. The progress window closes only with **Cancel Verification** (which stops the check) or once the check has ended (from 2.7.22).
    - An asynchronous queue job ([IntegrityCheckJob](file:///home/mirkolouis/Documents/DTS%20Prototype/working-php/src/Modules/Integrity/Jobs/IntegrityCheckJob.php)) evaluates every document's state hash against its immutable log chain (`document_logs`).
 2. **Monitoring Real-Time DB Metrics:**
    - View active database connections, average query response times, and slow query logs fetched via [DatabasePerformanceService](file:///home/mirkolouis/Documents/DTS%20Prototype/working-php/src/Modules/System/DatabasePerformanceService.php).

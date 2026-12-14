@@ -1,0 +1,88 @@
+<?php
+
+namespace App\Modules\Integrity;
+
+use App\Common\Database\Database;
+use App\Modules\Integrity\Jobs\IntegrityCheckJob;
+use App\Modules\System\QueueService;
+
+/**
+ * Starts the Integrity Check and finds the one that is running: the server owns it, so every page load (another tab,
+ * the Back button, a restarted browser) attaches to the same check instead of starting a second one.
+ */
+class IntegrityCheckService
+{
+    // MySQL named lock held while looking for a running check and starting one, so two requests cannot both start one
+    private const START_LOCK = 'dts_integrity_check_start';
+
+    /**
+     * The queued or running check (id, status, progress, seconds since it was queued), or null when there is none.
+     *
+     * A check whose job is gone (the worker stopped and the job was recorded as abandoned) is marked failed, not waited for.
+     */
+    public static function active(): ?array
+    {
+        $db = Database::getInstance();
+        $checks = $db->query("SELECT id, status, progress, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS elapsed_seconds FROM integrity_checks WHERE status IN ('queued', 'processing') ORDER BY created_at DESC")->fetchAll();
+        foreach ($checks as $check) {
+            if (self::hasJob((string) $check['id'])) {
+                return [
+                    'job_id' => (string) $check['id'],
+                    'status' => (string) $check['status'],
+                    'progress' => (int) $check['progress'],
+                    'elapsed_seconds' => max(0, (int) $check['elapsed_seconds']),
+                ];
+            }
+            $db->query("UPDATE integrity_checks SET status = 'failed', error_message = 'The check stopped before it finished (the worker was stopped or restarted). Run it again.', updated_at = NOW() WHERE id = :id AND status IN ('queued', 'processing')", [':id' => $check['id']]);
+        }
+
+        return null;
+    }
+
+    /**
+     * Attach to the running check, or queue a new one; returns the check id and whether it was already running.
+     *
+     * @return array{job_id: string, attached: bool}
+     */
+    public static function startOrAttach(?int $userId): array
+    {
+        $db = Database::getInstance();
+        if ((int) $db->query('SELECT GET_LOCK(:name, 10)', [':name' => self::START_LOCK])->fetchColumn() !== 1) {
+            throw new \RuntimeException('Another request is starting the Integrity Check. Try again.');
+        }
+        try {
+            $active = self::active();
+            if ($active !== null) {
+                return ['job_id' => $active['job_id'], 'attached' => true];
+            }
+
+            $id = bin2hex(random_bytes(16));
+            // One transaction: the worker never sees the job without its check row, nor a page the check without its job
+            $connection = $db->getConnection();
+            $connection->beginTransaction();
+            try {
+                $db->query("INSERT INTO integrity_checks (id, user_id, status, progress, created_at, updated_at) VALUES (:id, :user_id, 'queued', 0, NOW(), NOW())", [':id' => $id, ':user_id' => $userId]);
+                (new QueueService())->dispatch(IntegrityCheckJob::class, [$id]);
+                $connection->commit();
+            } catch (\Throwable $e) {
+                $connection->rollBack();
+                throw $e;
+            }
+
+            return ['job_id' => $id, 'attached' => false];
+        } finally {
+            $db->query('SELECT RELEASE_LOCK(:name)', [':name' => self::START_LOCK]);
+        }
+    }
+
+    /**
+     * Whether the queue still holds the job of the given check (queued or running; the runner deletes it when done).
+     */
+    private static function hasJob(string $checkId): bool
+    {
+        return (bool) Database::getInstance()->query(
+            "SELECT 1 FROM jobs WHERE JSON_UNQUOTE(JSON_EXTRACT(payload, '$.class')) = :class AND JSON_UNQUOTE(JSON_EXTRACT(payload, '$.data[0]')) = :id LIMIT 1",
+            [':class' => IntegrityCheckJob::class, ':id' => $checkId]
+        )->fetchColumn();
+    }
+}

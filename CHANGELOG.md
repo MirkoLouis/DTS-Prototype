@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## 2026-12-14
 
+**Version:** 2.7.22
+
+### Changed
+- **One Integrity Check at a time, owned by the server.** Starting a check while one is queued or running attaches to that check instead of queuing another (a MySQL named lock makes the find-or-start one step; the check row and its job are inserted in one transaction). System Overview asks `GET /api/system-health/integrity-active` on every load and shows the running check's progress, so the Back button, another tab or a restarted browser all find it; the elapsed time comes from the server. The progress window is no longer closed by a click outside or Escape: only **Cancel Verification** or the end of the check closes it. A check whose job is gone (worker stopped) is marked failed instead of being waited for.
+
+### Fixed
+- A check cancelled while still queued no longer starts anyway, and a cancelled check is no longer recorded as failed.
+
+### Tests
+- `IntegrityCheckRunTest`: attach instead of a second check, the active-check endpoint, an orphaned check marked failed, a new check after one finished, cancelled stays cancelled.
+
+## 2026-12-14
+
 **Version:** 2.7.21
 
 ### Changed

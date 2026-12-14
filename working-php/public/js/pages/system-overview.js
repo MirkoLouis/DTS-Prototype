@@ -90,27 +90,64 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
         clearTimeout(reloadTimer);
     }
 
-    // Escape or a click outside hides the progress while the check keeps running: the button works again (so the focus can
-    // return to it) and a click on it shows the progress again instead of starting a second check
-    if (integrityModal && runCheckButton) {
-        integrityModal.addEventListener('modaldialog:close', () => {
-            runCheckButton.disabled = false;
-        });
+    // The server owns the check: the progress dialog shows the queued or running check, whichever page load or tab
+    // started it, and closes only through Cancel or once the check has ended (the dialog is not dismissible)
+    function attachToCheck(jobId, progress, elapsedSeconds) {
+        currentJobId = jobId;
+        integrityJobRunning = true;
+        if (runCheckButton) runCheckButton.disabled = true;
+        if (integrityModal) {
+            ModalDialog.open(integrityModal, { opener: runCheckButton, dismissible: false });
+        }
+
+        integrityProgressBar.style.width = `${progress}%`;
+        integrityProgressBar.classList.remove('bg-green-500', 'bg-red-500');
+        integrityProgressBar.classList.add('bg-accent-1');
+        integrityProgressText.textContent = progress > 0 ? `Verifying... (${progress}%)` : 'Initializing check...';
+        integrityProgressTime.textContent = 'Est. time remaining: Calculating...';
+
+        closeIntegrityModalBtn.textContent = 'Cancel Verification';
+        closeIntegrityModalBtn.classList.remove('bg-white', 'text-gray-700', 'hover:bg-gray-50', 'dark:bg-accent-2', 'dark:text-gray-200', 'dark:hover:bg-accent-2-hover');
+        closeIntegrityModalBtn.classList.add('bg-red-500', 'text-white', 'hover:bg-red-600');
+
+        // Elapsed time comes from the server, so the estimate is right after a reload as well
+        startTime = Date.now() - elapsedSeconds * 1000;
+
+        clearInterval(pollingInterval);
+        pollingInterval = setInterval(() => {
+            pollIntegrityStatus(currentJobId);
+        }, 3000);
     }
+
+    // A page that loads while a check runs (Back button, another tab, a restarted browser) shows its progress
+    async function attachToActiveCheck() {
+        if (!integrityModal || integrityJobRunning) return;
+        try {
+            const signal = window.__pjaxController?.signal;
+            const response = await fetch('/api/system-health/integrity-active', { signal, headers: { 'Accept': 'application/json' } });
+            if (!response.ok) return;
+            const active = await response.json();
+            if (pageLeft || !active.job_id) return;
+            attachToCheck(active.job_id, active.progress, active.elapsed_seconds);
+        } catch (error) {
+            if (error.name !== 'AbortError') console.error('Active check lookup failed:', error);
+        }
+    }
+    attachToActiveCheck();
 
     if (runCheckButton) {
         runCheckButton.addEventListener('click', async function() {
             if (integrityJobRunning && integrityModal) {
-                ModalDialog.open(integrityModal, { opener: runCheckButton });
+                ModalDialog.open(integrityModal, { opener: runCheckButton, dismissible: false });
                 return;
             }
             try {
                 runCheckButton.disabled = true;
-                
+
                 const csrfToken = DtsUtil.csrfToken();
                 const response = await fetch(runCheckButton.dataset.url, {
                     method: 'POST',
-                    headers: { 
+                    headers: {
                         'X-Requested-With': 'XMLHttpRequest',
                         'Accept': 'application/json',
                         'X-CSRF-TOKEN': csrfToken
@@ -119,33 +156,11 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
 
                 if (!response.ok) throw new Error('Could not start integrity check.');
 
+                // A check that was already running (started elsewhere) is attached to, not started again; its real
+                // progress is fetched at once instead of after the first poll interval
                 const data = await response.json();
-                currentJobId = data.job_id;
-                integrityJobRunning = true;
-
-                // Show Modal
-                if (integrityModal) {
-                    ModalDialog.open(integrityModal, { opener: runCheckButton });
-                }
-
-                integrityProgressBar.style.width = '0%';
-                integrityProgressBar.classList.remove('bg-green-500', 'bg-red-500');
-                integrityProgressBar.classList.add('bg-accent-1');
-                integrityProgressText.textContent = 'Initializing check...';
-                integrityProgressTime.textContent = 'Est. time remaining: Calculating...';
-                
-                closeIntegrityModalBtn.textContent = 'Cancel Verification';
-                closeIntegrityModalBtn.classList.remove('bg-white', 'text-gray-700', 'hover:bg-gray-50', 'dark:bg-accent-2', 'dark:text-gray-200', 'dark:hover:bg-accent-2-hover');
-                closeIntegrityModalBtn.classList.add('bg-red-500', 'text-white', 'hover:bg-red-600');
-
-                startTime = Date.now();
-
-                // Start polling
-                clearInterval(pollingInterval);
-                pollingInterval = setInterval(() => {
-                    pollIntegrityStatus(currentJobId);
-                }, 3000);
-
+                attachToCheck(data.job_id, 0, 0);
+                if (data.attached) pollIntegrityStatus(data.job_id);
             } catch (error) {
                 console.error('Error:', error);
                 alert(error.message);
@@ -468,6 +483,9 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
     // Leaving the page: stop the integrity polling and pending reload, and release the chart
     return function teardownSystemOverview() {
         stopPendingWork();
+        // The progress dialog is not dismissible, so the page swap's closeAll() leaves it: close it here (the check keeps
+        // running on the server and the next visit to this page shows it again)
+        if (integrityModal) ModalDialog.close(integrityModal, { restoreFocus: false });
         dbPerformanceChart?.destroy();
     };
 });

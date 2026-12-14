@@ -231,22 +231,26 @@ class SystemHealthController
 
     public function runIntegrityCheck()
     {
-        $db = Database::getInstance();
-        $id = uniqid(); // Simulating UUID
-
-        $db->query("INSERT INTO integrity_checks (id, user_id, status, progress, created_at, updated_at) VALUES (:id, :user_id, 'queued', 0, NOW(), NOW())", [
-            'id' => $id,
-            'user_id' => $_SESSION['user_id'] ?? null
-        ]);
-
-        (new \App\Modules\System\QueueService())->dispatch(\App\Modules\Integrity\Jobs\IntegrityCheckJob::class, [$id]);
+        // One check at a time: a request while one runs gets that check, so the page shows its progress
+        $check = \App\Modules\Integrity\IntegrityCheckService::startOrAttach(isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null);
 
         header('Content-Type: application/json');
         echo json_encode([
-            'status' => 'success', 
-            'message' => 'Integrity check started.',
-            'job_id' => $id
+            'status' => 'success',
+            'message' => $check['attached'] ? 'An integrity check is already running.' : 'Integrity check started.',
+            'job_id' => $check['job_id'],
+            'attached' => $check['attached'],
         ]);
+        exit;
+    }
+
+    /**
+     * The queued or running Integrity Check, so a page that loads while it runs shows its progress ({job_id: null} when none).
+     */
+    public function getActiveIntegrityCheck()
+    {
+        header('Content-Type: application/json');
+        echo json_encode(\App\Modules\Integrity\IntegrityCheckService::active() ?? ['job_id' => null]);
         exit;
     }
 

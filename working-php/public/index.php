@@ -156,6 +156,10 @@ $router->get('/api/system-health/integrity-status/(?P<jobId>[a-zA-Z0-9_-]+)', [A
     App\Common\Middleware\AuthMiddleware::class,
     App\Common\Guards\RoleGuard::class . ':admin'
 ]);
+$router->get('/api/system-health/integrity-active', [App\Modules\System\SystemHealthController::class, 'getActiveIntegrityCheck'], [
+    App\Common\Middleware\AuthMiddleware::class,
+    App\Common\Guards\RoleGuard::class . ':admin'
+]);
 $router->post('/api/system-health/integrity-cancel/(?P<jobId>[a-zA-Z0-9_-]+)', [App\Modules\System\SystemHealthController::class, 'cancelIntegrityCheck'], [
     App\Common\Middleware\AuthMiddleware::class,
     App\Common\Guards\RoleGuard::class . ':admin'

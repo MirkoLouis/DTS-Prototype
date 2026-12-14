@@ -59,9 +59,13 @@ class IntegrityCheckJob
         DigitalSignatureService::clearKeyCache();
         $db = Database::getInstance();
         
-        $db->query("UPDATE integrity_checks SET status = 'processing', progress = 5, updated_at = NOW() WHERE id = :id", [
+        // Only a queued check starts: one cancelled while it waited stays cancelled
+        $started = $db->query("UPDATE integrity_checks SET status = 'processing', progress = 5, updated_at = NOW() WHERE id = :id AND status = 'queued'", [
             'id' => $this->integrityCheckId
-        ]);
+        ])->rowCount();
+        if ($started === 0) {
+            return;
+        }
 
         try {
             $totalLogs = $db->query("SELECT COUNT(*) as c FROM document_logs")->fetch()['c'] ?? 0;
@@ -331,7 +335,8 @@ class IntegrityCheckJob
             ]);
 
         } catch (\Throwable $e) {
-            $db->query("UPDATE integrity_checks SET status = 'failed', error_message = :err, updated_at = NOW() WHERE id = :id", [
+            // A cancelled check stopped on purpose: it stays cancelled
+            $db->query("UPDATE integrity_checks SET status = 'failed', error_message = :err, updated_at = NOW() WHERE id = :id AND status <> 'cancelled'", [
                 'err' => $e->getMessage(),
                 'id' => $this->integrityCheckId
             ]);
