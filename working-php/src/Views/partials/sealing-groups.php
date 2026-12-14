@@ -11,7 +11,7 @@ if ($groupTotal === 0) {
 }
 $csrfToken = htmlspecialchars($_SESSION['csrf_token'] ?? '');
 ?>
-<div class="mt-4 p-3 border border-amber-300 dark:border-amber-700 rounded-lg text-left">
+<div class="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700 text-left">
     <h3 class="text-sm font-bold text-gray-800 dark:text-gray-100 mb-2">Documents with missing seals</h3>
     <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
         <dt class="text-gray-500 dark:text-gray-400">Expected (from before sealing)</dt>
