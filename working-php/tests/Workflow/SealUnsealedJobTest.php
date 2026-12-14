@@ -90,7 +90,7 @@ class SealUnsealedJobTest extends TestCase
      */
     private function lastNotification(int $userId): array
     {
-        return Database::getInstance()->query('SELECT title, message FROM notifications WHERE user_id = :u ORDER BY id DESC LIMIT 1', [':u' => $userId])->fetch();
+        return Database::getInstance()->query('SELECT title, message, link FROM notifications WHERE user_id = :u ORDER BY id DESC LIMIT 1', [':u' => $userId])->fetch();
     }
 
     /**
@@ -116,6 +116,8 @@ class SealUnsealedJobTest extends TestCase
         $notification = $this->lastNotification($adminId);
         $this->assertSame('Sealing finished', $notification['title']);
         $this->assertStringContainsString('1 document(s) sealed, 0 already sealed, 1 skipped', $notification['message']);
+        // System Overview refreshes itself when a notification linking to it arrives
+        $this->assertSame('/system-overview', $notification['link']);
 
         // The sealed document now passes a fresh check
         $after = IntegrityAudit::run($adminId);
@@ -213,6 +215,7 @@ class SealUnsealedJobTest extends TestCase
             $notification = $this->lastNotification($adminId);
             $this->assertSame('Sealing failed', $notification['title']);
             $this->assertStringContainsString('Nothing after the failed batch was sealed', $notification['message']);
+            $this->assertSame('/system-overview', $notification['link']);
         }
     }
 

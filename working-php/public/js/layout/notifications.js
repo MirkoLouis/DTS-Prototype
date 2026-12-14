@@ -175,6 +175,12 @@
             window.__shownNotifIds.add(notificationId);
             console.log(`[DTS Notif System] New unread notification detected (ID ${notification.id}): "${notification.title}" - popping toast modal.`);
 
+            // A page can react to news about itself (System Overview refreshes when its background job reports back).
+            // Only new notifications: the ones listed when the page loaded are seeded as shown, so a reload never repeats it.
+            document.dispatchEvent(new CustomEvent('dts:notification', {
+                detail: { id: notificationId, title: notification.title, type: notification.type, link: notification.link || null }
+            }));
+
             if (!toastContainer) return;
             toastContainer.appendChild(buildToast(notification, notificationId));
             setupToastAutoDismiss();

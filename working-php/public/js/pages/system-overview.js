@@ -480,8 +480,26 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
         });
     }
 
+    // A background job reporting back about this page (sealing finished or failed): reload it so the seal panel and the
+    // issues table show the database as it is now. Not while the user is in a dialog (review selection, PIN prompt) or
+    // a check runs: then once that dialog closes, the check's own end reloads the page anyway.
+    function refreshForNotification(event) {
+        if (pageLeft || event.detail?.link !== '/system-overview' || integrityJobRunning) return;
+        if (!ModalDialog.hasOpen()) {
+            window.location.reload();
+            return;
+        }
+        document.addEventListener('modaldialog:close', function reloadWhenNoDialog() {
+            if (ModalDialog.hasOpen()) return;
+            document.removeEventListener('modaldialog:close', reloadWhenNoDialog);
+            if (!pageLeft && !integrityJobRunning) window.location.reload();
+        });
+    }
+    document.addEventListener('dts:notification', refreshForNotification);
+
     // Leaving the page: stop the integrity polling and pending reload, and release the chart
     return function teardownSystemOverview() {
+        document.removeEventListener('dts:notification', refreshForNotification);
         stopPendingWork();
         // The progress dialog is not dismissible, so the page swap's closeAll() leaves it: close it here (the check keeps
         // running on the server and the next visit to this page shows it again)

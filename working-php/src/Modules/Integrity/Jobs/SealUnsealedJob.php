@@ -149,7 +149,8 @@ class SealUnsealedJob
     private function notify(string $title, string $message, string $type): void
     {
         try {
-            (new NotificationService())->notifyUser($this->userId, $title, $message, $type);
+            // Linked to System Overview, which refreshes itself when a notification linking to it arrives
+            (new NotificationService())->notifyUser($this->userId, $title, $message, $type, '/system-overview', 'Open System Overview');
         } catch (\Throwable $e) {
             error_log("Sealing for check {$this->checkId}: could not notify user {$this->userId}: " . $e->getMessage());
         }
