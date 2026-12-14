@@ -4,6 +4,9 @@ namespace Tests\Http;
 
 use App\Common\Database\Database;
 use App\Modules\Integrity\Jobs\IntegrityCheckJob;
+use App\Modules\Integrity\SealableList;
+use App\Modules\System\QueueService;
+use Tests\Support\Fixtures;
 use Tests\Support\HttpClient;
 use Tests\TestCase;
 
@@ -138,5 +141,50 @@ class IntegrityCheckRunTest extends TestCase
         (new IntegrityCheckJob('stopped'))->handle();
 
         $this->assertSame('cancelled', $db->query("SELECT status FROM integrity_checks WHERE id = 'stopped'")->fetchColumn());
+    }
+
+    /**
+     * A cancel that lands after the job's last look (here: right after it) still wins: the check stays cancelled and its
+     * results never replace the newest check's.
+     */
+    public function test_cancel_after_the_last_poll_is_not_overwritten(): void
+    {
+        $db = Database::getInstance();
+        // At least one document, so the job looks for the cancel at all
+        Fixtures::submit();
+        $db->query("INSERT INTO integrity_checks (id, status, progress, created_at, updated_at) VALUES ('late', 'queued', 0, NOW(), NOW())");
+        @unlink(IntegrityCheckJob::resultPath());
+        $job = new class ('late') extends IntegrityCheckJob {
+            /** The admin cancels right after the job looked for the last time. */
+            protected function cancelRequested(): bool
+            {
+                Database::getInstance()->query("UPDATE integrity_checks SET status = 'cancelled' WHERE id = 'late'");
+
+                return false;
+            }
+        };
+
+        $job->handle();
+
+        $this->assertSame('cancelled', $db->query("SELECT status FROM integrity_checks WHERE id = 'late'")->fetchColumn());
+        $this->assertFileDoesNotExist(IntegrityCheckJob::resultPath());
+        $this->assertNull(SealableList::current('late'));
+    }
+
+    /**
+     * While a cancelled check's job is still stopping, a new check is refused instead of running next to it.
+     */
+    public function test_start_is_refused_while_a_cancelled_check_stops(): void
+    {
+        $db = Database::getInstance();
+        $db->query("INSERT INTO integrity_checks (id, status, progress, created_at, updated_at) VALUES ('stopping', 'cancelled', 40, NOW(), NOW())");
+        (new QueueService())->dispatch(IntegrityCheckJob::class, ['stopping']);
+        $client = $this->admin();
+
+        $response = $client->post(self::RUN_URL, []);
+
+        $this->assertSame(409, $response['status']);
+        $this->assertStringContainsString('still stopping', json_decode($response['body'], true)['message']);
+        $this->assertSame(1, $this->queuedCheckJobs());
     }
 }

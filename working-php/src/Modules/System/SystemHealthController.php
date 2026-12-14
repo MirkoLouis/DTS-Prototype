@@ -239,9 +239,15 @@ class SystemHealthController
     public function runIntegrityCheck()
     {
         // One check at a time: a request while one runs gets that check, so the page shows its progress
-        $check = \App\Modules\Integrity\IntegrityCheckService::startOrAttach(isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null);
-
         header('Content-Type: application/json');
+        try {
+            $check = \App\Modules\Integrity\IntegrityCheckService::startOrAttach(isset($_SESSION['user_id']) ? (int) $_SESSION['user_id'] : null);
+        } catch (\App\Modules\Integrity\IntegrityCheckStoppingException $e) {
+            http_response_code(409);
+            echo json_encode(['status' => 'error', 'message' => $e->getMessage()]);
+            exit;
+        }
+
         echo json_encode([
             'status' => 'success',
             'message' => $check['attached'] ? 'An integrity check is already running.' : 'Integrity check started.',
@@ -274,9 +280,15 @@ class SystemHealthController
     public function cancelIntegrityCheck($jobId)
     {
         $db = Database::getInstance();
-        $db->query("UPDATE integrity_checks SET status = 'cancelled' WHERE id = :id AND status IN ('queued', 'processing')", ['id' => $jobId]);
-        
+        $cancelled = $db->query("UPDATE integrity_checks SET status = 'cancelled', updated_at = NOW() WHERE id = :id AND status IN ('queued', 'processing')", ['id' => $jobId])->rowCount();
+
         header('Content-Type: application/json');
+        // Too late (finishing or already ended): the page keeps showing the check until it ends
+        if ($cancelled === 0) {
+            http_response_code(409);
+            echo json_encode(['status' => 'error', 'message' => 'The check could not be cancelled: it is already finishing or has ended.']);
+            exit;
+        }
         echo json_encode(['status' => 'success']);
         exit;
     }

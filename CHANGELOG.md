@@ -13,6 +13,9 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 - A check cancelled while still queued no longer starts anyway, and a cancelled check is no longer recorded as failed.
+- A cancel always wins: the job looks for it every 100 documents (was 500), and finishing is claimed in one step (`processing` → `finishing`), so a check cancelled after the job's last look writes no results and stays cancelled. A new check is refused (409) while a cancelled one is still stopping, and a cancel that comes too late (finishing) is refused and shown instead of being reported as done.
+- Back or Forward restoring System Overview from the browser's memory reloads it, so it shows the running check and the current state.
+- The issues table recheck keeps the stored list when the integrity key is missing instead of failing the page.
 
 ### Tests
 - `IntegrityCheckRunTest`: attach instead of a second check, the active-check endpoint, an orphaned check marked failed, a new check after one finished, cancelled stays cancelled. `SealUnsealedTest`: rows sealed since the check leave the table and are not frozen by Freeze All.

@@ -11,6 +11,7 @@ use App\Modules\Integrity\Jobs\IntegrityCheckJob;
 use App\Modules\Integrity\Jobs\SealUnsealedJob;
 use App\Modules\Integrity\ReviewList;
 use App\Modules\Integrity\SealableList;
+use App\Modules\Integrity\SealRecheck;
 use App\Modules\System\SystemAuditService;
 use Tests\Support\Fixtures;
 use Tests\Support\IntegrityAudit;
@@ -362,5 +363,18 @@ class SealUnsealedJobTest extends TestCase
             $this->assertEqualsCanonicalizing([(int) $first['id'], (int) $second['id']], $list['document_ids']);
             $this->assertFalse($list['queued']);
         }
+    }
+
+    /**
+     * Without the integrity key seals cannot be checked: the stored failures are kept as they are, not an error.
+     */
+    public function test_seal_recheck_without_the_key_keeps_the_stored_list(): void
+    {
+        $document = Fixtures::submit();
+        $logId = (int) Database::getInstance()->query('SELECT id FROM document_logs WHERE document_id = :id LIMIT 1', [':id' => $document['id']])->fetchColumn();
+        putenv(IntegrityKey::TEST_OVERRIDE_VARIABLE . '=' . IntegrityKey::TEST_NO_KEY);
+
+        $this->assertSame([$logId], SealRecheck::failingEntrySealIds([$logId]));
+        $this->assertSame([$document['tracking_code']], SealRecheck::failingChainSealCodes([$document['tracking_code']]));
     }
 }

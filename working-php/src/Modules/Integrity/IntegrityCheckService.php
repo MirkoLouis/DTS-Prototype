@@ -15,6 +15,9 @@ class IntegrityCheckService
     // MySQL named lock held while looking for a running check and starting one, so two requests cannot both start one
     private const START_LOCK = 'dts_integrity_check_start';
 
+    // Statuses of a check whose job is still working ('finishing': writing its results)
+    private const RUNNING = ['queued', 'processing', 'finishing'];
+
     /**
      * The queued or running check (id, status, progress, seconds since it was queued), or null when there is none.
      *
@@ -23,7 +26,7 @@ class IntegrityCheckService
     public static function active(): ?array
     {
         $db = Database::getInstance();
-        $checks = $db->query("SELECT id, status, progress, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS elapsed_seconds FROM integrity_checks WHERE status IN ('queued', 'processing') ORDER BY created_at DESC")->fetchAll();
+        $checks = $db->query("SELECT id, status, progress, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS elapsed_seconds FROM integrity_checks WHERE status IN ('queued', 'processing', 'finishing') ORDER BY created_at DESC")->fetchAll();
         foreach ($checks as $check) {
             if (self::hasJob((string) $check['id'])) {
                 return [
@@ -33,7 +36,7 @@ class IntegrityCheckService
                     'elapsed_seconds' => max(0, (int) $check['elapsed_seconds']),
                 ];
             }
-            $db->query("UPDATE integrity_checks SET status = 'failed', error_message = 'The check stopped before it finished (the worker was stopped or restarted). Run it again.', updated_at = NOW() WHERE id = :id AND status IN ('queued', 'processing')", [':id' => $check['id']]);
+            $db->query("UPDATE integrity_checks SET status = 'failed', error_message = 'The check stopped before it finished (the worker was stopped or restarted). Run it again.', updated_at = NOW() WHERE id = :id AND status IN ('queued', 'processing', 'finishing')", [':id' => $check['id']]);
         }
 
         return null;
@@ -55,6 +58,10 @@ class IntegrityCheckService
             if ($active !== null) {
                 return ['job_id' => $active['job_id'], 'attached' => true];
             }
+            // A cancelled check stops at its next progress step; starting now would run two checks side by side
+            if (self::cancelledStillStopping()) {
+                throw new IntegrityCheckStoppingException('The cancelled Integrity Check is still stopping. Try again in a few seconds.');
+            }
 
             $id = bin2hex(random_bytes(16));
             // One transaction: the worker never sees the job without its check row, nor a page the check without its job
@@ -73,6 +80,21 @@ class IntegrityCheckService
         } finally {
             $db->query('SELECT RELEASE_LOCK(:name)', [':name' => self::START_LOCK]);
         }
+    }
+
+    /**
+     * Whether a cancelled check's job is still in the queue (it has not reached its next look for the cancel yet).
+     */
+    private static function cancelledStillStopping(): bool
+    {
+        $cancelled = Database::getInstance()->query("SELECT id FROM integrity_checks WHERE status = 'cancelled' AND updated_at > NOW() - INTERVAL 1 DAY")->fetchAll(\PDO::FETCH_COLUMN);
+        foreach ($cancelled as $id) {
+            if (self::hasJob((string) $id)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

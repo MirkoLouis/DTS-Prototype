@@ -135,6 +135,13 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
     }
     attachToActiveCheck();
 
+    // Back or Forward can restore this page from the browser's memory (bfcache) without running this script again:
+    // the panel, the table and the check state would be as they were when the page was left, so load it fresh
+    function reloadRestoredPage(event) {
+        if (event.persisted) window.location.reload();
+    }
+    window.addEventListener('pageshow', reloadRestoredPage);
+
     if (runCheckButton) {
         runCheckButton.addEventListener('click', async function() {
             if (integrityJobRunning && integrityModal) {
@@ -154,7 +161,10 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
                     }
                 });
 
-                if (!response.ok) throw new Error('Could not start integrity check.');
+                if (!response.ok) {
+                    const failure = await response.json().catch(() => ({}));
+                    throw new Error(failure.message || 'Could not start integrity check.');
+                }
 
                 // A check that was already running (started elsewhere) is attached to, not started again; its real
                 // progress is fetched at once instead of after the first poll interval
@@ -234,13 +244,20 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
             if (closeIntegrityModalBtn.textContent === 'Cancel Verification' && currentJobId) {
                 if (confirm('Are you sure you want to stop the integrity check?')) {
                     const csrfToken = DtsUtil.csrfToken();
-                    await fetch(`/api/system-health/integrity-cancel/${currentJobId}`, {
+                    const response = await fetch(`/api/system-health/integrity-cancel/${currentJobId}`, {
                         method: 'POST',
-                        headers: { 
+                        headers: {
                             'X-Requested-With': 'XMLHttpRequest',
+                            'Accept': 'application/json',
                             'X-CSRF-TOKEN': csrfToken
                         }
-                    });
+                    }).catch(() => null);
+                    // Not cancelled (finishing already, session expired, network): say so and keep following the check
+                    if (!response || !response.ok) {
+                        const data = response ? await response.json().catch(() => ({})) : {};
+                        alert(data.message || 'The check could not be cancelled. It keeps running.');
+                        return;
+                    }
                     finishIntegrityJob(false, currentJobId, "User cancelled the task.");
                 }
             } else {
@@ -500,6 +517,7 @@ DtsPage.onLoad('[data-page="system-overview"]', function initSystemOverview() {
     // Leaving the page: stop the integrity polling and pending reload, and release the chart
     return function teardownSystemOverview() {
         document.removeEventListener('dts:notification', refreshForNotification);
+        window.removeEventListener('pageshow', reloadRestoredPage);
         stopPendingWork();
         // The progress dialog is not dismissible, so the page swap's closeAll() leaves it: close it here (the check keeps
         // running on the server and the next visit to this page shows it again)

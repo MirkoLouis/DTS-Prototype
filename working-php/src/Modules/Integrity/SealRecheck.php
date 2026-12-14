@@ -3,6 +3,7 @@
 namespace App\Modules\Integrity;
 
 use App\Common\Database\Database;
+use App\Common\Security\IntegrityKey;
 
 /**
  * Narrows a stored Integrity Check result's seal failures to those that still fail now.
@@ -19,8 +20,9 @@ class SealRecheck
     public static function failingEntrySealIds(array $logIds): array
     {
         $logIds = array_values(array_unique(array_map('intval', $logIds)));
-        if ($logIds === []) {
-            return [];
+        // Without the key no seal can be checked: the stored result stands
+        if ($logIds === [] || !IntegrityKey::isConfigured()) {
+            return $logIds;
         }
         $placeholders = implode(',', array_fill(0, count($logIds), '?'));
         $logs = Database::getInstance()->query("SELECT id, hash, document_snapshot, seal FROM document_logs WHERE id IN ($placeholders)", $logIds)->fetchAll();
@@ -36,8 +38,8 @@ class SealRecheck
     public static function failingChainSealCodes(array $trackingCodes): array
     {
         $trackingCodes = array_values(array_unique(array_map('strval', $trackingCodes)));
-        if ($trackingCodes === []) {
-            return [];
+        if ($trackingCodes === [] || !IntegrityKey::isConfigured()) {
+            return $trackingCodes;
         }
         $placeholders = implode(',', array_fill(0, count($trackingCodes), '?'));
         $documents = Database::getInstance()->query("SELECT * FROM documents WHERE tracking_code IN ($placeholders)", $trackingCodes)->fetchAll();

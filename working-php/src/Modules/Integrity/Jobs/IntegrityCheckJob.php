@@ -49,6 +49,16 @@ class IntegrityCheckJob
         return \App\Common\Config\Config::isTesting() ? \App\Common\Config\Config::testPath('cache/integrity-check-result.json') : BASE_PATH . '/cache/integrity-check-result.json';
     }
 
+    /**
+     * Whether the admin cancelled this check (a separate method so a test can cancel at an exact moment).
+     */
+    protected function cancelRequested(): bool
+    {
+        $status = Database::getInstance()->query("SELECT status FROM integrity_checks WHERE id = :id", ['id' => $this->integrityCheckId])->fetchColumn();
+
+        return $status === 'cancelled';
+    }
+
     // Executes a full cryptographic audit of the system. Verifies the SHA-256 hash chain, 
     // Ed25519 signatures against historical public keys, and live document states.
     public function handle(): void
@@ -138,11 +148,9 @@ class IntegrityCheckJob
                         $docId = $documentData['id'];
                         $lastDocId = $docId;
                         
-                        if ($processedDocs % 500 === 0) {
-                            $statusCheck = $db->query("SELECT status FROM integrity_checks WHERE id = :id", ['id' => $this->integrityCheckId])->fetch();
-                            if ($statusCheck && $statusCheck['status'] === 'cancelled') {
-                                throw new \Exception("Job cancelled by user.");
-                            }
+                        // Looked for on every progress step (100 documents); a cancel after the last look is caught when finishing
+                        if ($processedDocs % 100 === 0 && $this->cancelRequested()) {
+                            throw new \Exception("Job cancelled by user.");
                         }
 
                         $docLogs = $logsByDoc[$docId] ?? [];
@@ -320,6 +328,15 @@ class IntegrityCheckJob
                     'refused_documents' => $refusedDocuments,
                 ],
             ];
+
+            // Claimed in one step: a check cancelled after the job's last look stays cancelled and writes nothing, so its
+            // results never replace those of the newest check. 'finishing' still counts as running.
+            $claimed = $db->query("UPDATE integrity_checks SET status = 'finishing', updated_at = NOW() WHERE id = :id AND status = 'processing'", [
+                'id' => $this->integrityCheckId
+            ])->rowCount();
+            if ($claimed === 0) {
+                return;
+            }
 
             if (!is_dir(dirname(self::resultPath()))) {
                 mkdir(dirname(self::resultPath()), 0777, true);
