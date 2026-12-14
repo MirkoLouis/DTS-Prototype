@@ -361,7 +361,9 @@ class CredentialResetTest extends TestCase
 
         // The behaviour comes from script files in the head (the reset dialog and the PIN prompt), none inline
         foreach (['/js/pages/users.js', '/js/components/sign-actions.js', '/js/components/signing-modal.js'] as $script) {
-            $this->assertLessThan(strpos($body, '</head>'), strpos($body, '<script src="' . $script . '" defer></script>'), $script);
+            $position = \Tests\Support\ScriptTags::position($body, $script);
+            $this->assertNotFalse($position, "{$script} is loaded");
+            $this->assertLessThan(strpos($body, '</head>'), $position, $script);
         }
         $this->assertFalse(strpos($body, 'initResetCredentialsModal'));
 

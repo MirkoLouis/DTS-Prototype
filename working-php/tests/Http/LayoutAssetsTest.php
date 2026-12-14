@@ -24,6 +24,26 @@ class LayoutAssetsTest extends TestCase
         $this->assertStringNotContainsString('libsodium', $response['body']);
     }
 
+    // Every script and stylesheet URL carries its file's modification time, so a browser never runs a stale copy after a change
+    public function test_assets_are_versioned_by_file_time(): void
+    {
+        $client = HttpClient::start();
+        $pages = ['login' => $client->get('/login')['body']];
+        $client->loginAs('admin');
+        $pages['system-overview'] = $client->get('/system-overview')['body'];
+
+        $this->assertMatchesRegularExpression('#<script src="/js/pages/system-overview\.js\?v=[0-9a-f]+" defer></script>#', $pages['system-overview']);
+        foreach ($pages as $name => $body) {
+            preg_match_all('#(?:src|href)="(/(?:js|css)/[^"]+)"#', $body, $matches);
+            $this->assertNotEmpty($matches[1], $name);
+            foreach ($matches[1] as $url) {
+                $path = (string) parse_url($url, PHP_URL_PATH);
+                parse_str((string) parse_url(html_entity_decode($url), PHP_URL_QUERY), $query);
+                $this->assertSame(dechex((int) filemtime(BASE_PATH . '/public' . $path)), $query['v'] ?? null, "{$name}: {$url}");
+            }
+        }
+    }
+
     // Intake finalization (server-side signing) works without any browser crypto
     public function test_signing_still_works_without_client_crypto(): void
     {

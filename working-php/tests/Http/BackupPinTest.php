@@ -310,7 +310,9 @@ class BackupPinTest extends TestCase
         // Nothing after the closing html tag, and the behaviour comes from script files in the head
         $this->assertFalse(strpos($body, 'SigningModal', (int) strpos($body, '</html>')), 'the signing modal is emitted after the page');
         foreach (['/js/components/signing-modal.js', '/js/components/sign-actions.js', '/js/pages/backups.js'] as $script) {
-            $this->assertLessThan(strpos($body, '</head>'), strpos($body, '<script src="' . $script . '" defer></script>'), $script);
+            $position = \Tests\Support\ScriptTags::position($body, $script);
+            $this->assertNotFalse($position, "{$script} is loaded");
+            $this->assertLessThan(strpos($body, '</head>'), $position, $script);
         }
     }
 }

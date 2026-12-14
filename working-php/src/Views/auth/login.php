@@ -10,13 +10,13 @@
     <link rel="apple-touch-icon" href="/images/logoipsum-411.png">
 
     <!-- Local Tailwind CSS -->
-    <link href="/css/tailwind.css" rel="stylesheet">
+    <link href="<?= asset('/css/tailwind.css') ?>" rel="stylesheet">
     <!-- Applies the saved theme before the first paint (a blocking script file: no flash of the wrong theme) -->
-    <script src="/js/layout/theme-init.js"></script>
-    <script src="/js/core/page-registry.js" defer></script>
-    <script src="/js/core/pin-token.js" defer></script>
-    <script src="/js/layout/theme-toggle.js" defer></script>
-    <script src="/js/pages/login.js" defer></script>
+    <script src="<?= asset('/js/layout/theme-init.js') ?>"></script>
+    <script src="<?= asset('/js/core/page-registry.js') ?>" defer></script>
+    <script src="<?= asset('/js/core/pin-token.js') ?>" defer></script>
+    <script src="<?= asset('/js/layout/theme-toggle.js') ?>" defer></script>
+    <script src="<?= asset('/js/pages/login.js') ?>" defer></script>
 </head>
 <body data-page="login" class="bg-gray-100 dark:bg-darkBg font-sans antialiased text-gray-900 dark:text-gray-100">
 

@@ -79,9 +79,9 @@ $mobileInactiveClass = "block pl-3 pr-4 py-2 border-l-4 border-transparent text-
     <link rel="apple-touch-icon" href="/images/logoipsum-411.png">
 
     <!-- Local Tailwind CSS -->
-    <link href="/css/tailwind.css" rel="stylesheet">
+    <link href="<?= asset('/css/tailwind.css') ?>" rel="stylesheet">
     <!-- Applies the saved theme before the first paint (a blocking script file: no flash of the wrong theme) -->
-    <script src="/js/layout/theme-init.js"></script>
+    <script src="<?= asset('/js/layout/theme-init.js') ?>"></script>
     <!-- Server data for the layout scripts (public/js/layout/server-handoff.js): inert JSON, never executed -->
     <?= \App\Common\Utils\JsonDataBlock::render('dts-user-config', ['id' => $_SESSION['user_id'] ?? null]) ?>
     <style>
@@ -95,40 +95,40 @@ $mobileInactiveClass = "block pl-3 pr-4 py-2 border-l-4 border-transparent text-
     </style>
     
     <!-- Shared modal dialog behaviour (focus trap, Escape, inert page behind); loaded before any page script uses it -->
-    <script src="/js/modal-dialog.js"></script>
+    <script src="<?= asset('/js/modal-dialog.js') ?>"></script>
 
     <!-- Local Chart.js for Admin dashboard -->
-    <script src="/js/chart.min.js"></script>
+    <script src="<?= asset('/js/chart.min.js') ?>"></script>
 
     <!-- Every script is a file of this origin. They are loaded ONCE per full page load (never again after in-app navigation)
          and deferred, so they run in this order after the page is parsed and before DOMContentLoaded.
          Page and component scripts register their initializers with DtsPage.onLoad() (public/js/core/page-registry.js),
          which runs them on the first load and after every in-app navigation when the page's root element is present. -->
-    <script src="/js/core/page-registry.js" defer></script>
-    <script src="/js/core/json-data.js" defer></script>
-    <script src="/js/core/utils.js" defer></script>
-    <script src="/js/core/pin-token.js" defer></script>
-    <script src="/js/html5-qrcode.min.js" defer></script>
-    <script src="/js/sortable.min.js" defer></script>
-    <script src="/js/layout/theme-toggle.js" defer></script>
-    <script src="/js/layout/server-handoff.js" defer></script>
-    <script src="/js/layout/navigation-menus.js" defer></script>
-    <script src="/js/layout/global-confirm.js" defer></script>
-    <script src="/js/layout/pin-setup-prompt.js" defer></script>
-    <script src="/js/layout/notifications.js" defer></script>
-    <script src="/js/components/copy-button.js" defer></script>
-    <script src="/js/components/signing-modal.js" defer></script>
-    <script src="/js/components/sign-actions.js" defer></script>
-    <script src="/js/components/qr-scanner.js" defer></script>
-    <script src="/js/pages/backups.js" defer></script>
-    <script src="/js/pages/users.js" defer></script>
-    <script src="/js/pages/show-document.js" defer></script>
-    <script src="/js/pages/manage-documents.js" defer></script>
-    <script src="/js/pages/admin-dashboard.js" defer></script>
-    <script src="/js/pages/statistics.js" defer></script>
-    <script src="/js/pages/system-overview.js" defer></script>
+    <script src="<?= asset('/js/core/page-registry.js') ?>" defer></script>
+    <script src="<?= asset('/js/core/json-data.js') ?>" defer></script>
+    <script src="<?= asset('/js/core/utils.js') ?>" defer></script>
+    <script src="<?= asset('/js/core/pin-token.js') ?>" defer></script>
+    <script src="<?= asset('/js/html5-qrcode.min.js') ?>" defer></script>
+    <script src="<?= asset('/js/sortable.min.js') ?>" defer></script>
+    <script src="<?= asset('/js/layout/theme-toggle.js') ?>" defer></script>
+    <script src="<?= asset('/js/layout/server-handoff.js') ?>" defer></script>
+    <script src="<?= asset('/js/layout/navigation-menus.js') ?>" defer></script>
+    <script src="<?= asset('/js/layout/global-confirm.js') ?>" defer></script>
+    <script src="<?= asset('/js/layout/pin-setup-prompt.js') ?>" defer></script>
+    <script src="<?= asset('/js/layout/notifications.js') ?>" defer></script>
+    <script src="<?= asset('/js/components/copy-button.js') ?>" defer></script>
+    <script src="<?= asset('/js/components/signing-modal.js') ?>" defer></script>
+    <script src="<?= asset('/js/components/sign-actions.js') ?>" defer></script>
+    <script src="<?= asset('/js/components/qr-scanner.js') ?>" defer></script>
+    <script src="<?= asset('/js/pages/backups.js') ?>" defer></script>
+    <script src="<?= asset('/js/pages/users.js') ?>" defer></script>
+    <script src="<?= asset('/js/pages/show-document.js') ?>" defer></script>
+    <script src="<?= asset('/js/pages/manage-documents.js') ?>" defer></script>
+    <script src="<?= asset('/js/pages/admin-dashboard.js') ?>" defer></script>
+    <script src="<?= asset('/js/pages/statistics.js') ?>" defer></script>
+    <script src="<?= asset('/js/pages/system-overview.js') ?>" defer></script>
     <!-- The in-app navigation router comes last: it needs everything above and swaps #pjax-content -->
-    <script src="/js/pjax-router.js" defer></script>
+    <script src="<?= asset('/js/pjax-router.js') ?>" defer></script>
 </head>
 <body class="font-sans antialiased bg-gray-100 dark:bg-darkBg text-gray-900 dark:text-gray-100">
 

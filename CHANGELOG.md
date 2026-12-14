@@ -16,6 +16,8 @@ All notable changes to this project will be documented in this file.
 - A cancel always wins: the job looks for it every 100 documents (was 500), and finishing is claimed in one step (`processing` → `finishing`), so a check cancelled after the job's last look writes no results and stays cancelled. A new check is refused (409) while a cancelled one is still stopping, and a cancel that comes too late (finishing) is refused and shown instead of being reported as done.
 - Back or Forward restoring System Overview from the browser's memory reloads it, so it shows the running check and the current state.
 - The issues table recheck keeps the stored list when the integrity key is missing instead of failing the page.
+- **Browsers no longer run a stale copy of a script or stylesheet after a change.** Static files are served without `Cache-Control`, so a browser could reuse an old `system-overview.js` against new pages (the progress window still closed on an outside click, and nothing reattached after a reload). Every layout now loads `/js` and `/css` files through `asset()`, which adds the file's modification time (`?v=…`): a changed file gets a new URL.
+- The Verification Status panel keeps the check's numbers for invalid entry seals and chain seal mismatches and adds "N sealed since the check" under each; the overall status still waits for a new check.
 
 ### Tests
 - `IntegrityCheckRunTest`: attach instead of a second check, the active-check endpoint, an orphaned check marked failed, a new check after one finished, cancelled stays cancelled. `SealUnsealedTest`: rows sealed since the check leave the table and are not frozen by Freeze All.

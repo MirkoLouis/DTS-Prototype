@@ -364,6 +364,9 @@ class SealUnsealedTest extends TestCase
         $this->assertStringNotContainsString($link($old), $after);
         $this->assertStringContainsString($link($stripped), $after);
         $this->assertMatchesRegularExpression('/[1-9]\d* issue row\(s\) sealed since this check/', $after);
+        // The status keeps the check's numbers and says how many of them were sealed since
+        $this->assertMatchesRegularExpression('#Chain seal mismatches</dt>(?:(?!</dd>).)*>1 sealed since the check#s', $after);
+        $this->assertMatchesRegularExpression('#Invalid entry seals</dt>(?:(?!</dd>).)*>[1-9]\d* sealed since the check#s', $after);
 
         $client->post('/system-health/freeze-all', ['pin' => TestDatabase::PIN]);
         $status = fn (array $document) => Database::getInstance()->query('SELECT status FROM documents WHERE id = :id', [':id' => $document['id']])->fetchColumn();

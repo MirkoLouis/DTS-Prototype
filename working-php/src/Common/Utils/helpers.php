@@ -256,3 +256,19 @@ if (!function_exists('copy_button')) {
             . '</button>';
     }
 }
+
+if (!function_exists('asset')) {
+    /**
+     * URL of a file under public/ with its modification time as ?v=, escaped for an HTML attribute (cache busting).
+     *
+     * Static files are served without Cache-Control, so a browser may reuse a cached copy for a while; a new URL per
+     * change means the page never runs an old script against new markup.
+     */
+    function asset(string $path): string
+    {
+        $file = (defined('BASE_PATH') ? BASE_PATH : dirname(__DIR__, 3)) . '/public' . $path;
+        $version = is_file($file) ? dechex((int) filemtime($file)) : '0';
+
+        return e($path . '?v=' . $version);
+    }
+}

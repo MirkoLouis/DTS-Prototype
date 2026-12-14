@@ -10,21 +10,21 @@
     <link rel="icon" type="image/png" href="/images/logoipsum-411.png">
     <link rel="apple-touch-icon" href="/images/logoipsum-411.png">
 
-    <link href="/css/tailwind.css" rel="stylesheet">
+    <link href="<?= asset('/css/tailwind.css') ?>" rel="stylesheet">
     <!-- Applies the saved theme before the first paint (a blocking script file: no flash of the wrong theme) -->
-    <script src="/js/layout/theme-init.js"></script>
+    <script src="<?= asset('/js/layout/theme-init.js') ?>"></script>
     <!-- Shared modal dialog behaviour (focus trap, Escape, inert page behind); loaded before any page script uses it -->
-    <script src="/js/modal-dialog.js"></script>
+    <script src="<?= asset('/js/modal-dialog.js') ?>"></script>
     <!-- Page registry and JSON data reader, then the guest scripts (deferred: they run in this order once the page is parsed) -->
-    <script src="/js/core/page-registry.js" defer></script>
-    <script src="/js/core/json-data.js" defer></script>
-    <script src="/js/core/pin-token.js" defer></script>
-    <script src="/js/layout/theme-toggle.js" defer></script>
-    <script src="/js/layout/server-handoff.js" defer></script>
-    <script src="/js/html5-qrcode.min.js" defer></script>
-    <script src="/js/components/guest-qr-scanner.js" defer></script>
-    <script src="/js/pages/welcome.js" defer></script>
-    <script src="/js/pages/track.js" defer></script>
+    <script src="<?= asset('/js/core/page-registry.js') ?>" defer></script>
+    <script src="<?= asset('/js/core/json-data.js') ?>" defer></script>
+    <script src="<?= asset('/js/core/pin-token.js') ?>" defer></script>
+    <script src="<?= asset('/js/layout/theme-toggle.js') ?>" defer></script>
+    <script src="<?= asset('/js/layout/server-handoff.js') ?>" defer></script>
+    <script src="<?= asset('/js/html5-qrcode.min.js') ?>" defer></script>
+    <script src="<?= asset('/js/components/guest-qr-scanner.js') ?>" defer></script>
+    <script src="<?= asset('/js/pages/welcome.js') ?>" defer></script>
+    <script src="<?= asset('/js/pages/track.js') ?>" defer></script>
     <style>
         /* Shown unless the `hidden` class is set: the shared ModalDialog module toggles that class */
         .qr-modal:not(.hidden) {

@@ -29,7 +29,10 @@ class SystemHealthController
         $storedChainSealCodes = array_slice($integrityCheckResult['invalid_chain_seal_tracking_codes'] ?? [], 0, 100);
         $failingEntrySealIds = \App\Modules\Integrity\SealRecheck::failingEntrySealIds($storedEntrySealIds);
         $failingChainSealCodes = \App\Modules\Integrity\SealRecheck::failingChainSealCodes($storedChainSealCodes);
-        $sealedSinceCheck = count($storedEntrySealIds) - count($failingEntrySealIds) + count($storedChainSealCodes) - count($failingChainSealCodes);
+        // Counted among the rechecked rows only (the first 100 of each list)
+        $entrySealsSealedSinceCheck = count($storedEntrySealIds) - count($failingEntrySealIds);
+        $chainSealsSealedSinceCheck = count($storedChainSealCodes) - count($failingChainSealCodes);
+        $sealedSinceCheck = $entrySealsSealedSinceCheck + $chainSealsSealedSinceCheck;
 
         // Log entries whose hash link or signature fails, and entries whose entry seal fails
         $issues = array_merge(

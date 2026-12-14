@@ -178,7 +178,7 @@ ob_start(); ?>
                                             <?php elseif (!$sealsConfigured): ?>
                                                 <dd class="text-right font-mono text-red-500 font-bold">seal not configured</dd>
                                             <?php else: ?>
-                                                <dd class="text-right font-mono <?= ($integrityCheckResult['invalid_entry_seals'] ?? 0) > 0 ? 'text-red-500 font-bold' : '' ?>"><?= number_format((int) ($integrityCheckResult['invalid_entry_seals'] ?? 0)) ?><?= ($integrityCheckResult['unsealed_entries'] ?? 0) > 0 ? ' (' . number_format((int) $integrityCheckResult['unsealed_entries']) . ' unsealed)' : '' ?></dd>
+                                                <dd class="text-right font-mono <?= ($integrityCheckResult['invalid_entry_seals'] ?? 0) > 0 ? 'text-red-500 font-bold' : '' ?>"><?= number_format((int) ($integrityCheckResult['invalid_entry_seals'] ?? 0)) ?><?= ($integrityCheckResult['unsealed_entries'] ?? 0) > 0 ? ' (' . number_format((int) $integrityCheckResult['unsealed_entries']) . ' unsealed)' : '' ?><?php if (($entrySealsSealedSinceCheck ?? 0) > 0): ?><span class="block text-xs font-normal text-green-700 dark:text-green-400"><?= number_format($entrySealsSealedSinceCheck) ?> sealed since the check</span><?php endif; ?></dd>
                                             <?php endif; ?>
                                             <dt class="text-gray-500 dark:text-gray-400">Chain seal mismatches</dt>
                                             <?php if (!$sealsChecked): ?>
@@ -186,7 +186,7 @@ ob_start(); ?>
                                             <?php elseif (!$sealsConfigured): ?>
                                                 <dd class="text-right font-mono text-red-500 font-bold">seal not configured</dd>
                                             <?php else: ?>
-                                                <dd class="text-right font-mono <?= ($integrityCheckResult['invalid_chain_seals'] ?? 0) > 0 ? 'text-red-500 font-bold' : '' ?>"><?= number_format((int) ($integrityCheckResult['invalid_chain_seals'] ?? 0)) ?><?= ($integrityCheckResult['unsealed_documents'] ?? 0) > 0 ? ' (' . number_format((int) $integrityCheckResult['unsealed_documents']) . ' unsealed)' : '' ?></dd>
+                                                <dd class="text-right font-mono <?= ($integrityCheckResult['invalid_chain_seals'] ?? 0) > 0 ? 'text-red-500 font-bold' : '' ?>"><?= number_format((int) ($integrityCheckResult['invalid_chain_seals'] ?? 0)) ?><?= ($integrityCheckResult['unsealed_documents'] ?? 0) > 0 ? ' (' . number_format((int) $integrityCheckResult['unsealed_documents']) . ' unsealed)' : '' ?><?php if (($chainSealsSealedSinceCheck ?? 0) > 0): ?><span class="block text-xs font-normal text-green-700 dark:text-green-400"><?= number_format($chainSealsSealedSinceCheck) ?> sealed since the check</span><?php endif; ?></dd>
                                             <?php endif; ?>
                                             <?php // Chain seals still on the old version: not mismatches; actions on them are refused until scripts/seal-chains.php --upgrade-chain-seals is run ?>
                                             <?php if (($integrityCheckResult['chain_seals_old_version'] ?? 0) > 0): ?>

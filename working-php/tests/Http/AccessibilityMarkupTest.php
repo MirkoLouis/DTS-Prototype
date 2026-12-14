@@ -383,9 +383,8 @@ class AccessibilityMarkupTest extends TestCase
     {
         $pages = $this->renderedPages();
         foreach (['guest-welcome', 'users-index'] as $name) {
-            $tag = '<script src="/js/modal-dialog.js"></script>';
-            $this->assertSame(1, substr_count($pages[$name], $tag), "{$name} must load modal-dialog.js exactly once");
-            $this->assertLessThan(strpos($pages[$name], '</head>'), strpos($pages[$name], $tag), "{$name} must load it in the head");
+            $this->assertSame(1, \Tests\Support\ScriptTags::count($pages[$name], '/js/modal-dialog.js', false), "{$name} must load modal-dialog.js exactly once");
+            $this->assertLessThan(strpos($pages[$name], '</head>'), \Tests\Support\ScriptTags::position($pages[$name], '/js/modal-dialog.js', false), "{$name} must load it in the head");
         }
         $this->assertFileExists(BASE_PATH . '/public/js/modal-dialog.js');
     }
@@ -433,7 +432,7 @@ class AccessibilityMarkupTest extends TestCase
 
         // The layout loads that file once, and nothing else binds to the forms
         $layout = (string) file_get_contents(BASE_PATH . '/src/Views/layouts/app.php');
-        $this->assertSame(1, substr_count($layout, '<script src="/js/layout/global-confirm.js" defer></script>'));
+        $this->assertSame(1, substr_count($layout, '<script src="<?= asset(\'/js/layout/global-confirm.js\') ?>" defer></script>'));
         $this->assertStringNotContainsString('confirm-action', $layout);
     }
 
