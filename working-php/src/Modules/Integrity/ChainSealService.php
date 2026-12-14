@@ -54,6 +54,9 @@ class ChainSealService
     // First element of the v2 chain seal input
     public const CHAIN_SEAL_V2_MARKER = 'chain-seal-v2';
 
+    // Version of the chain seal format written now; recorded with the upgrade event and in backup manifests
+    public const CHAIN_SEAL_VERSION = 2;
+
     // Result of sealStatus(): current (v2), valid only on the old version (v1, upgrade not recorded yet) or does not verify
     public const SEAL_CURRENT = 'current';
     public const SEAL_OLD_VERSION = 'old_version';
@@ -414,7 +417,7 @@ class ChainSealService
         if ($fullRun && $successful && $stats['old_version_chain_seals'] === 0 && $context['upgradeState'] === self::UPGRADE_PENDING) {
             SystemAuditService::record(self::UPGRADED_EVENT, [
                 'database' => (string) Config::get('database', 'dbname', ''),
-                'version' => 2,
+                'version' => self::CHAIN_SEAL_VERSION,
                 'source' => 'sealed with version 2',
             ]);
         }
@@ -731,7 +734,7 @@ class ChainSealService
         if ($state === self::UPGRADE_PENDING && $conflicts === 0) {
             SystemAuditService::record(self::UPGRADED_EVENT, [
                 'database' => (string) Config::get('database', 'dbname', ''),
-                'version' => 2,
+                'version' => self::CHAIN_SEAL_VERSION,
                 'documents_upgraded' => $stats['upgraded'],
                 'already_current' => $stats['already_current'],
                 'left_untouched' => array_column($stats['untouched'], 0),

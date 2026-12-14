@@ -24,6 +24,10 @@ class HashChainService
     // Parent hash of the first entry in every document's chain
     public const GENESIS_HASH = 'genesis_hash';
 
+    // Version of the log entry format above (state hash, block hash, signed message); written into backup manifests.
+    // A format change gets a new number and never re-hashes old entries (CHAIN_SEAL.md, "Formats are versioned")
+    public const LOG_FORMAT_VERSION = 2;
+
     // JSON flags for every hashed or signed payload (slashes and Unicode kept literal)
     private const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 

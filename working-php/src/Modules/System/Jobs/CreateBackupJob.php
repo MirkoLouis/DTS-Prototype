@@ -39,7 +39,10 @@ class CreateBackupJob
         $backupDir = BackupService::directory();
         $docCount = (int) (Database::getInstance()->query("SELECT COUNT(*) as count FROM documents")->fetch()['count'] ?? 0);
 
-        $filename = BackupService::fileName($database, $docCount, new \DateTimeImmutable(), $this->label);
+        // One moment for the file name and the manifest; the manifest is built before the dump, so a missing VERSION file stops the backup early
+        $now = new \DateTimeImmutable();
+        $manifest = BackupService::manifest($database, $now);
+        $filename = BackupService::fileName($database, $docCount, $now, $this->label);
         $workingDir = BackupService::workingDirectory();
         $filePath = $workingDir . '/' . $filename;
         $zipPath = $backupDir . '/' . $filename . '.zip';
@@ -47,7 +50,7 @@ class CreateBackupJob
         // A failed dump or a failed archive leaves no file that could be mistaken for a backup
         try {
             MysqlCli::run('mysqldump', $this->dumpArguments($database), null, $filePath);
-            BackupService::archive($filePath, $zipPath, $password);
+            BackupService::archive($filePath, $zipPath, $password, $manifest);
         } finally {
             // The plain SQL file is only an intermediate step, whether or not the backup succeeded
             BackupService::removeWorkingDirectory($workingDir);
