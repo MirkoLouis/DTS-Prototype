@@ -3,6 +3,7 @@
 namespace App\Modules\Integrity\Jobs;
 
 use App\Common\Config\Config;
+use App\Common\Utils\LockedJsonFile;
 use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\ChainVerificationService;
 use App\Modules\Integrity\ReviewList;
@@ -106,17 +107,19 @@ class SealUnsealedJob
      */
     private function listedDocumentIds(): ?array
     {
-        $path = $this->mode === self::MODE_REVIEW ? IntegrityCheckJob::reviewPath() : IntegrityCheckJob::sealablePath();
-        $list = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
-        if (!is_array($list) || ($list['check_id'] ?? null) !== $this->checkId) {
-            return null;
-        }
-        if ($this->mode !== self::MODE_REVIEW) {
-            return array_map('intval', (array) ($list['document_ids'] ?? []));
+        if ($this->mode === self::MODE_REVIEW) {
+            // Pending ids included: the request marked this job's documents pending
+            $reviewIds = ReviewList::allIds($this->checkId);
+
+            return $reviewIds === null ? null : array_values(array_intersect($reviewIds, array_map('intval', $this->selectedIds)));
         }
 
-        // Pending ids included: the request marked this job's documents pending
-        return array_values(array_intersect(ReviewList::allIds($this->checkId) ?? [], array_map('intval', $this->selectedIds)));
+        $list = LockedJsonFile::read(IntegrityCheckJob::sealablePath());
+        if ($list === null || ($list['check_id'] ?? null) !== $this->checkId) {
+            return null;
+        }
+
+        return array_map('intval', (array) ($list['document_ids'] ?? []));
     }
 
     /**

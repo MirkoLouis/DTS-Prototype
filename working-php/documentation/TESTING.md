@@ -151,6 +151,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:integrity-check-sealing-groups` | The Integrity Check sorts documents with missing seals into groups and lists only the bulk-sealable ones, under the check's id; an altered audit log sends all to review, a never-sealed database has no cutoff; nothing without the key. |
 | `test:seal-unsealed-job` | The seal job seals only documents the newest check listed that are still sealable now; skips changed ones, refuses a stale check, audits and notifies. |
 | `test:seal-unsealed` | Sealing from System Overview: admin-only, Security PIN, newest check only, one job without the PIN; review documents sealed one at a time; the panel's forms. |
+| `test:locked-json-file` | JSON state files shared by a request and a job: read under a shared lock, changed under an exclusive one; two concurrent writers lose no change. |
 | `test:cache-middleware-write` | The response cache writes atomically and treats empty or unreadable files as a miss. |
 
 *Performance*

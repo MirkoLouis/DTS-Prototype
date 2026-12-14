@@ -2,6 +2,7 @@
 
 namespace App\Modules\Integrity;
 
+use App\Common\Utils\LockedJsonFile;
 use App\Modules\Integrity\Jobs\IntegrityCheckJob;
 use App\Modules\Integrity\Jobs\SealUnsealedJob;
 use App\Modules\System\QueueService;
@@ -122,8 +123,7 @@ class SealUnsealedController
      */
     private function newestCheckDocumentIds(string $checkId): ?array
     {
-        $path = IntegrityCheckJob::sealablePath();
-        $list = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+        $list = LockedJsonFile::read(IntegrityCheckJob::sealablePath());
         if (!is_array($list) || ($list['check_id'] ?? null) !== $checkId) {
             return null;
         }

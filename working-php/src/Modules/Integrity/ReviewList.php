@@ -2,6 +2,7 @@
 
 namespace App\Modules\Integrity;
 
+use App\Common\Utils\LockedJsonFile;
 use App\Modules\Integrity\Jobs\IntegrityCheckJob;
 
 /**
@@ -9,7 +10,7 @@ use App\Modules\Integrity\Jobs\IntegrityCheckJob;
  *
  * Documents queued for sealing are "pending": hidden from the review modal and its count, so they cannot be queued twice.
  * When the job ends, the ones it sealed leave the list for good and the rest (skipped, or the job failed) come back.
- * The request and the job both change the file, so every change happens under an exclusive lock.
+ * The request and the job both change the file, so every change goes through LockedJsonFile.
  *
  * File: {"check_id": string, "documents": [[id, tracking code, reason], ...], "pending": [id, ...]}
  */
@@ -95,17 +96,7 @@ class ReviewList
      */
     private static function read(): ?array
     {
-        $path = IntegrityCheckJob::reviewPath();
-        if (!is_file($path)) {
-            return null;
-        }
-        $handle = fopen($path, 'r');
-        flock($handle, LOCK_SH);
-        $contents = (string) stream_get_contents($handle);
-        flock($handle, LOCK_UN);
-        fclose($handle);
-
-        return self::decode($contents);
+        return self::normalize(LockedJsonFile::read(IntegrityCheckJob::reviewPath()));
     }
 
     /**
@@ -113,33 +104,15 @@ class ReviewList
      */
     private static function change(callable $update): void
     {
-        $path = IntegrityCheckJob::reviewPath();
-        if (!is_dir(dirname($path))) {
-            mkdir(dirname($path), 0777, true);
-        }
-        $handle = fopen($path, 'c+');
-        flock($handle, LOCK_EX);
-        try {
-            $new = $update(self::decode((string) stream_get_contents($handle)));
-            if ($new !== null) {
-                ftruncate($handle, 0);
-                rewind($handle);
-                fwrite($handle, json_encode($new));
-                fflush($handle);
-            }
-        } finally {
-            flock($handle, LOCK_UN);
-            fclose($handle);
-        }
+        LockedJsonFile::change(IntegrityCheckJob::reviewPath(), fn (?array $data) => $update(self::normalize($data)));
     }
 
     /**
-     * The list from the file's text with every part present, or null when the text is not a list.
+     * The list with every part present, or null when the data is not a list.
      */
-    private static function decode(string $contents): ?array
+    private static function normalize(?array $list): ?array
     {
-        $list = json_decode($contents, true);
-        if (!is_array($list) || !is_string($list['check_id'] ?? null)) {
+        if ($list === null || !is_string($list['check_id'] ?? null)) {
             return null;
         }
 

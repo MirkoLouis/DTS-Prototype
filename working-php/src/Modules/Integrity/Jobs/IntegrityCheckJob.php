@@ -318,7 +318,7 @@ class IntegrityCheckJob
             }
             file_put_contents(self::resultPath(), json_encode($results));
             // Replaced by every check, so a seal request can only act on the newest check's list
-            file_put_contents(self::sealablePath(), json_encode(['check_id' => $this->integrityCheckId, 'document_ids' => $sealableDocumentIds]));
+            \App\Common\Utils\LockedJsonFile::write(self::sealablePath(), ['check_id' => $this->integrityCheckId, 'document_ids' => $sealableDocumentIds]);
             \App\Modules\Integrity\ReviewList::write($this->integrityCheckId, $reviewDocuments);
 
             $db->query("UPDATE integrity_checks SET status = 'completed', progress = 100, results = :res, updated_at = NOW() WHERE id = :id", [
