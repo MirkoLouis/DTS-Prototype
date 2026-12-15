@@ -2,6 +2,7 @@
 
 namespace Tests\Workflow;
 
+use App\Common\Config\AppVersion;
 use App\Common\Config\Config;
 use App\Common\Database\Database;
 use App\Modules\System\BackupService;
@@ -389,15 +390,155 @@ class BackupServiceTest extends TestCase
         $this->assertDirectoryDoesNotExist($old);
     }
 
-    // Write a small dump and archive it, optionally encrypted; returns [directory, zip path]
-    private function archived(string $password, string $entryName = 'dump.sql'): array
+    // Write a small dump and archive it, optionally encrypted and with a manifest; returns [directory, zip path]
+    private function archived(string $password, string $entryName = 'dump.sql', ?array $manifest = null): array
     {
         $dir = TestFiles::dir('encrypt');
         file_put_contents("{$dir}/{$entryName}", "SELECT 42;\n");
-        BackupService::archive("{$dir}/{$entryName}", "{$dir}/backup.zip", $password);
+        BackupService::archive("{$dir}/{$entryName}", "{$dir}/backup.zip", $password, $manifest);
         unlink("{$dir}/{$entryName}");
 
         return [$dir, "{$dir}/backup.zip"];
+    }
+
+    // Build a zip by hand from entry name => content, each entry encrypted when a password is given; returns its path
+    private function zipWith(array $entries, string $password = ''): string
+    {
+        $path = TestFiles::dir('crafted') . '/crafted.zip';
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($path, \ZipArchive::CREATE));
+        foreach ($entries as $name => $content) {
+            $zip->addFromString($name, $content);
+            if ($password !== '') {
+                $zip->setEncryptionName($name, \ZipArchive::EM_AES_256, $password);
+            }
+        }
+        $zip->close();
+
+        return $path;
+    }
+
+    // Names of the files in a folder
+    private function filesIn(string $dir): array
+    {
+        return array_values(array_diff(scandir($dir) ?: [], ['.', '..']));
+    }
+
+    // Every backup carries a manifest naming the version and formats that wrote it, after the dump
+    public function test_backup_carries_a_manifest(): void
+    {
+        $zipName = (new CreateBackupJob())->handle();
+        $zipPath = BackupService::directory() . '/' . $zipName;
+
+        $manifest = BackupService::readManifest($zipPath, BackupService::password());
+
+        $this->assertSame(['app_version', 'log_format', 'chain_seal_format', 'created_at', 'database'], array_keys($manifest));
+        $this->assertSame(AppVersion::current(), $manifest['app_version']);
+        $this->assertSame(2, $manifest['log_format']);
+        $this->assertSame(2, $manifest['chain_seal_format']);
+        $this->assertMatchesRegularExpression('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00$/', $manifest['created_at']);
+        $this->assertSame(Config::get('database', 'dbname'), $manifest['database']);
+
+        // The manifest and the file name carry the same moment
+        $this->assertStringContainsString((new \DateTimeImmutable($manifest['created_at']))->format('_Y_m_d_His_'), $zipName);
+
+        // The dump stays the first entry
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($zipPath));
+        $this->assertSame(substr($zipName, 0, -strlen('.zip')), $zip->getNameIndex(0));
+        $zip->close();
+    }
+
+    // The manifest names the database, so it is encrypted like the dump and unreadable without the password
+    public function test_manifest_is_encrypted_with_the_backup(): void
+    {
+        $zipName = (new CreateBackupJob())->handle();
+
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open(BackupService::directory() . '/' . $zipName));
+        $this->assertNotFalse($zip->locateName('manifest.json'));
+        $this->assertSame(\ZipArchive::EM_AES_256, $zip->statName('manifest.json')['encryption_method']);
+        $this->assertFalse(@$zip->getFromName('manifest.json'));
+        $zip->close();
+    }
+
+    // An archive made without a manifest reads as having none
+    public function test_archive_without_a_manifest_has_none(): void
+    {
+        [, $zipPath] = $this->archived('correct horse');
+
+        $this->assertNull(BackupService::readManifest($zipPath, 'correct horse'));
+    }
+
+    // With a manifest beside the dump, extract takes out the dump and nothing else
+    public function test_extract_takes_only_the_dump_when_a_manifest_is_present(): void
+    {
+        [, $zipPath] = $this->archived('correct horse', 'dump.sql', BackupService::manifest('deped_dts_test', new \DateTimeImmutable()));
+        $target = TestFiles::dir('extract-target');
+
+        $this->assertSame("{$target}/dump.sql", BackupService::extract($zipPath, $target, 'correct horse'));
+        $this->assertSame(['dump.sql'], $this->filesIn($target));
+    }
+
+    // One bare .sql plus at most one bare manifest.json is all a backup may hold; anything else extracts nothing
+    public function test_extract_rejects_extra_or_nested_entries(): void
+    {
+        $cases = [
+            'an extra file' => ['dump.sql' => "SELECT 1;\n", 'manifest.json' => '{}', 'extra.txt' => 'x'],
+            'a nested manifest' => ['dump.sql' => "SELECT 1;\n", 'sub/manifest.json' => '{}'],
+            'two dumps' => ['a.sql' => "SELECT 1;\n", 'b.sql' => "SELECT 2;\n"],
+            'a manifest and no dump' => ['manifest.json' => '{}'],
+        ];
+        foreach ($cases as $case => $entries) {
+            $target = TestFiles::dir('extract-target');
+            try {
+                BackupService::extract($this->zipWith($entries), $target);
+                $this->fail("An archive with {$case} was extracted.");
+            } catch (\RuntimeException $e) {
+                $this->assertStringContainsString('unexpected contents', $e->getMessage(), $case);
+            }
+            $this->assertSame([], $this->filesIn($target), $case);
+        }
+    }
+
+    // A manifest that cannot be decrypted names the setting to check
+    public function test_manifest_read_with_the_wrong_password_names_the_setting(): void
+    {
+        [, $zipPath] = $this->archived('a different password', 'dump.sql', BackupService::manifest('deped_dts_test', new \DateTimeImmutable()));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('BACKUP_PASSWORD');
+        BackupService::readManifest($zipPath, BackupService::password());
+    }
+
+    // A manifest that is too large, not JSON, or not a JSON object reads as invalid, with the reason
+    public function test_unreadable_manifest_reads_as_invalid(): void
+    {
+        $cases = [
+            'too large' => str_repeat(' ', BackupService::MANIFEST_MAX_BYTES + 1) . '{}',
+            'not JSON' => '{"app_version": ',
+            'a list' => '["2.7.22"]',
+            'a string' => '"2.7.22"',
+            'empty' => '',
+        ];
+        foreach ($cases as $case => $content) {
+            $zipPath = $this->zipWith(['dump.sql' => "SELECT 1;\n", 'manifest.json' => $content], 'correct horse');
+
+            $manifest = BackupService::readManifest($zipPath, 'correct horse');
+
+            $this->assertIsArray($manifest, $case);
+            $this->assertArrayHasKey('invalid', $manifest, $case);
+            $this->assertNull(BackupService::manifestVersion($manifest), $case);
+        }
+    }
+
+    // Only a string MAJOR.MINOR.PATCH app_version counts as the backup's version
+    public function test_manifest_version_accepts_only_a_valid_version(): void
+    {
+        $this->assertSame('2.7.22', BackupService::manifestVersion(['app_version' => '2.7.22']));
+        foreach ([['app_version' => '2.7'], ['app_version' => 2.7], [], ['invalid' => 'x']] as $manifest) {
+            $this->assertNull(BackupService::manifestVersion($manifest), json_encode($manifest));
+        }
     }
 
     // An encrypted archive gives nothing to someone who opens it without the password

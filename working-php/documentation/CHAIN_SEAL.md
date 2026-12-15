@@ -53,6 +53,40 @@ A database sealed by 2.7.12 to 2.7.14 carries v1 chain seals, which do not cover
 - **A backup restore upgrades the restored data itself**, right after the import and the master migration, with the same code (the restore already means trusting the backup's content, so this adds no trust). Only v1 seals that verify become v2; the `backup_restored` audit record and the notification give the counts upgraded and left untouched. It does not reopen anything: on every other document v1 seals stay rejected.
 - **Limit:** v1 never covered `released_at`, so a release date edited before the FIRST upgrade is not visible to it and is sealed as it is. The Integrity Check before the upgrade is the only gate. After the first upgrade this limit no longer applies.
 
+## Formats are versioned, never re-hashed (version 2.7.23)
+
+**The rule.** The hashed and signed formats (state hash, block hash, signed message, entry seal, chain seal) are never changed in place. A change gets a new version, each entry is verified by its own version's formula, and old data is never re-hashed or re-signed. Re-hashing would break every later `previous_hash` link, would need every signer's PIN-locked key to sign again, and is the insider attack this design exists to detect: history rewritten so that it verifies. The current versions are log format 2 (`HashChainService::LOG_FORMAT_VERSION`) and chain seal format 2 (`ChainSealService::CHAIN_SEAL_VERSION`).
+
+**Future format changes.** The next change to a hashed or signed log format adds `document_logs.format_version` (default 2, inside the signed input, so it cannot be switched to pick another formula) and one input function per version, as `chainSealInputV1` and `chainSealInput` already do for the chain seal. Until that change there is one log format and no such column.
+
+**The backup manifest.** Every backup made by 2.7.23 or later holds `manifest.json` beside the dump, encrypted with `BACKUP_PASSWORD` like the dump (AES-256 zip entries are authenticated, so the manifest cannot be edited without the password). The app version comes from `working-php/VERSION`, the single source that the README badge must equal (`AppVersionTest`).
+
+```json
+{
+    "app_version": "2.7.23",
+    "log_format": 2,
+    "chain_seal_format": 2,
+    "created_at": "2026-12-14T09:30:00+08:00",
+    "database": "deped_dts"
+}
+```
+
+A restore reads the manifest before it saves or replaces anything:
+
+| Manifest | Outcome |
+| :--- | :--- |
+| `app_version` newer than this server's `VERSION` (compared part by part as numbers: 2.10.0 is newer than 2.9.9) | **Refused.** No safety backup is made and nothing is replaced. The system audit log records `backup_restore_refused` (file, user, both versions, reason) and the admin gets "Backup restore refused" naming both versions. Update the server to that version or later, then restore. Newer code may have written data this version cannot verify. |
+| Not valid JSON, not a JSON object, over 64 KiB, or no `MAJOR.MINOR.PATCH` version | **Refused** the same way, as an unreadable manifest (version unknown). |
+| Cannot be decrypted with `BACKUP_PASSWORD` | **Fails** (`backup_restore_failed`, naming `BACKUP_PASSWORD`) before the safety backup. |
+| Same or older version | Restored as before: master migration, v1 chain seal upgrade, unsealed count. `backup_restored` records `backup_app_version`. |
+| No manifest (a backup from 2.7.22 or earlier) | Version unknown, treated as older and restored as before; `backup_app_version` is `null`. |
+
+Versions before 2.7.23 accept exactly one file in a backup zip, so they refuse a backup with a manifest as "unexpected contents": older code cannot restore a newer backup either.
+
+**What a restore rolls back.** A restore replaces every table except `jobs`, `cache`, `cache_locks` and `worker_schedule`. Users, password hashes, Security PINs and the users' signing keys go back to the backup's state: an account created later is gone, a password or PIN changed since the backup works again with its old value, and a key reset since the backup is undone. The system audit log and the checkpoints are files outside the database and are not rolled back; the safety backup (`…_pre-restore_…`) holds the state before the restore.
+
+**Why "Checkpoint heads missing" rises after restoring an older backup.** The newest checkpoint lists every document's chain head as it was when it was signed. Documents and entries added after the backup was taken are in that checkpoint but not in the restored data, so the Integrity Check counts their heads as missing. That is the rollback the restore did, and the `backup_restored` record later than the checkpoint explains it (the Integrity Check's sorting of unsealed documents uses the same record, see above). The next daily checkpoint is taken from the restored data, and the count goes back to 0.
+
 ## Tamper matrix rows added by the chain seal
 
 All run in `TamperInjectionTest` against a completed document; "guard" is the pre-action check (the document is frozen on the next action), "audit" the integrity check.
