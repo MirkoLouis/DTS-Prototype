@@ -65,7 +65,7 @@ class TestDatabase
     /**
      * Run the safety guard against the live configuration, then return the database.
      */
-    private static function guardedDb(): Database
+    public static function guardedDb(): Database
     {
         // Check the same values the connection is about to use, before connecting
         $config = require BASE_PATH . '/src/Common/Config/app.config.php';
@@ -134,26 +134,45 @@ class TestDatabase
 
         // Users, each with a PIN-wrapped Ed25519 key and an open key-history period
         foreach (self::USERS as $username => [$name, $role, $deptName]) {
-            [$pub, $priv] = self::keyFor($username);
-            $db->query('INSERT INTO users (name, email, password, public_key, private_key, security_key_set_at, department_id, role, created_at, updated_at) VALUES (:name, :email, :pw, :pub, :priv, NOW(), :dept, :role, NOW(), NOW())', [
-                ':name' => $name,
-                ':email' => $username,
-                ':pw' => self::PASSWORD_HASH,
-                ':pub' => $pub,
-                ':priv' => $priv,
-                ':dept' => $deptName ? $fx['departments'][$deptName] : null,
-                ':role' => $role,
-            ]);
-            $userId = (int) $conn->lastInsertId();
-            $fx['users'][$username] = $userId;
-
-            $db->query("INSERT INTO user_public_key_histories (user_id, public_key, activated_at, created_at, updated_at) VALUES (:u, :pub, '2000-01-01 00:00:00', NOW(), NOW())", [
-                ':u' => $userId,
-                ':pub' => $pub,
-            ]);
+            $departmentId = $deptName ? $fx['departments'][$deptName] : null;
+            $fx['users'][$username] = self::insertUser($db, $username, $name, $role, $departmentId);
         }
 
         return $fx;
+    }
+
+    /**
+     * Add a staff account (PIN-wrapped key, open key-history period) to a department. Returns the user id.
+     * The username is stored in users.email.
+     */
+    public static function addStaff(string $username, string $displayName, int $departmentId): int
+    {
+        return self::insertUser(self::guardedDb(), $username, $displayName, 'staff', $departmentId);
+    }
+
+    /**
+     * Insert one user row and its open key-history period; shared by seedBaseline() and addStaff().
+     */
+    private static function insertUser(Database $db, string $username, string $name, string $role, ?int $departmentId): int
+    {
+        [$pub, $priv] = self::keyFor($username);
+        $db->query('INSERT INTO users (name, email, password, public_key, private_key, security_key_set_at, department_id, role, created_at, updated_at) VALUES (:name, :email, :pw, :pub, :priv, NOW(), :dept, :role, NOW(), NOW())', [
+            ':name' => $name,
+            ':email' => $username,
+            ':pw' => self::PASSWORD_HASH,
+            ':pub' => $pub,
+            ':priv' => $priv,
+            ':dept' => $departmentId,
+            ':role' => $role,
+        ]);
+        $userId = (int) $db->getConnection()->lastInsertId();
+
+        $db->query("INSERT INTO user_public_key_histories (user_id, public_key, activated_at, created_at, updated_at) VALUES (:u, :pub, '2000-01-01 00:00:00', NOW(), NOW())", [
+            ':u' => $userId,
+            ':pub' => $pub,
+        ]);
+
+        return $userId;
     }
 
     /**

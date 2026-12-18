@@ -54,33 +54,7 @@ class RouteReplay
             'exact_matches' => 0, 'first_dept_matches' => 0,
             'by_year' => [], 'by_purpose' => [],
         ];
-        [$starts, $docs] = $this->scan($rows, $result);
-
-        // Reduce each document to its Records step and assigned route
-        $candidates = [];
-        foreach ($starts as $id => $r) {
-            $candidate = $this->extract(['r' => $r, 'rows' => $docs[$id] ?? []]);
-            if ($candidate === null) {
-                continue;
-            }
-
-            // Non-official purposes are never suggested or learned
-            if ($candidate['key'] === '' || $candidate['key'] === 'others') {
-                $result['excluded_others']++;
-                continue;
-            }
-
-            // Without a usable date the document cannot be placed in the replay order
-            if ($candidate['when'] === null) {
-                $result['excluded_no_date']++;
-                continue;
-            }
-            $candidates[] = $candidate;
-        }
-        unset($docs);
-
-        // Replay chronologically so each suggestion only knows earlier documents
-        usort($candidates, fn($a, $b) => [$a['when'], $a['action']] <=> [$b['when'], $b['action']]);
+        $candidates = $this->collectCandidates($rows, $result);
 
         // Whole-set route counts per purpose: feed static_hindsight and the purpose profile (order-independent)
         $whole = [];
@@ -159,6 +133,66 @@ class RouteReplay
     }
 
     /**
+     * The documents a replay can use, as the app's route candidates ordered by time, then action id.
+     *
+     * @param iterable<array<string,string>>|callable():iterable<array<string,string>> $rows
+     * @return list<array{purpose:string, route:list<string>, when:string, action:int, from:string}>
+     */
+    public function candidates(iterable|callable $rows): array
+    {
+        // Exclusion counts are only reported by run()
+        $counters = [
+            'excluded_others' => 0, 'excluded_no_date' => 0,
+            'skipped_malformed_rows' => 0, 'rows_read' => 0,
+        ];
+
+        return array_map(fn($c) => [
+            'purpose' => $c['key'],
+            'route' => $c['route'],
+            'when' => $c['when'],
+            'action' => $c['action'],
+            'from' => $c['from'],
+        ], $this->collectCandidates($rows, $counters));
+    }
+
+    /**
+     * Usable candidates in replay order; counts excluded documents and rows into $result.
+     *
+     * @return list<array>
+     */
+    private function collectCandidates(iterable|callable $rows, array &$result): array
+    {
+        [$starts, $docs] = $this->scan($rows, $result);
+
+        // Reduce each document to its Records step and assigned route
+        $candidates = [];
+        foreach ($starts as $id => $r) {
+            $candidate = $this->extract(['r' => $r, 'rows' => $docs[$id] ?? []]);
+            if ($candidate === null) {
+                continue;
+            }
+
+            // Non-official purposes are never suggested or learned
+            if ($candidate['key'] === '' || $candidate['key'] === 'others') {
+                $result['excluded_others']++;
+                continue;
+            }
+
+            // Without a usable date the document cannot be placed in the replay order
+            if ($candidate['when'] === null) {
+                $result['excluded_no_date']++;
+                continue;
+            }
+            $candidates[] = $candidate;
+        }
+
+        // Replay chronologically so each suggestion only knows earlier documents
+        usort($candidates, fn($a, $b) => [$a['when'], $a['action']] <=> [$b['when'], $b['action']]);
+
+        return $candidates;
+    }
+
+    /**
      * Assigned route per document id (documents that never qualify are absent).
      *
      * @return array<string,list<string>>
@@ -211,6 +245,7 @@ class RouteReplay
                     'purpose' => (string) ($row['route_purpose'] ?? ''),
                     'forwarded' => (string) ($row['datetime_forwarded'] ?? ''),
                     'accepted' => (string) ($row['datetime_route_accepted'] ?? ''),
+                    'from' => trim((string) ($row['route_fromsection'] ?? '')),
                 ];
             }
         }
@@ -275,6 +310,7 @@ class RouteReplay
             'route' => $route,
             'when' => $when,
             'action' => $r['action'],
+            'from' => $r['from'],
             'year' => $when === null ? '' : substr($when, 0, 4),
         ];
     }

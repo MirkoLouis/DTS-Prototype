@@ -20,7 +20,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | Command | What it runs |
 | :--- | :--- |
 | `composer test` | Unit, workflow and HTTP suites only. |
-| `vendor/bin/phpunit` | Default suites: unit, workflow, HTTP and security (concurrency and benchmark are excluded by group). |
+| `vendor/bin/phpunit` | Default suites: unit, workflow, HTTP and security (concurrency, benchmark and system are excluded by group). |
 | `composer test:security` | Tamper-injection tactics and HTTP attack tests, tagged by threat actor. |
 | `composer test:concurrency` | Kiosk-burst and simultaneous-action tests against `php -S` started with 16 workers (`PHP_CLI_SERVER_WORKERS=16`) with rate limiting off (100 submissions from one IP); set `TEST_BASE_URL` to target an nginx/FPM deployment instead, which then must run with `RATE_LIMIT_ENABLED=false`. The parallelism check is timing-sensitive and can fail on a heavily loaded machine. |
 | `composer test:workflow` | Thesis: document workflow from submission and intake to receive, complete and release (`LifecycleTest`), with the department-step rules for officers and admins (`OfficerStepRuleTest`, `AdminStepRuleTest`). PHPUnit group `thesis-workflow`. |
@@ -29,7 +29,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `composer bench` | Performance benchmark. Seeds through `scripts/seeders/fast-seed.php` (the `seed:fast` logic, direct DB inserts); 100,000 documents took 83.8 s in a logged run, so 1,000,000 takes about 14 minutes if it scales linearly. Defaults to 1,000,000 documents and 1,000 iterations; full run: `BENCH_DOCS=1000000 BENCH_ITERATIONS=1000 composer bench`. Smaller runs: e.g. `BENCH_DOCS=10000`. Set `BENCH_HTTP=0` to skip HTTP timings. The guest `/track` loop runs against a server with rate limiting off; with `TEST_BASE_URL` the external server needs `RATE_LIMIT_ENABLED=false`. |
 | `composer replay -- <path-to-legacy-csv>` | Replays the legacy routing export (`dts_docroutes` CSV) through `HeuristicRoutingService` (`src/Modules/Routing/HeuristicRoutingService.php`); optional second argument is the output directory, and `--records-names="A\|B"` overrides the Records intake section names. Besides the heuristic it scores the baselines `none`, `frequent_so_far` and `static_hindsight` (look-ahead, hindsight) into `route-replay-baselines.csv`, and writes `route-replay-purpose-profile.csv`. |
 
-**One script per test class.** Each test class also runs on its own with `composer run test:<name>` (the class name without `Test`, in kebab-case); `composer list` shows the same descriptions. Concurrency and benchmark scripts pass their `--group`, since `phpunit.xml` excludes those groups by default. `ComposerScriptsTest` fails if a test class has no script, description or README entry.
+**One script per test class.** Each test class also runs on its own with `composer run test:<name>` (the class name without `Test`, in kebab-case); `composer list` shows the same descriptions. Concurrency, benchmark and system scripts pass their `--group`, since `phpunit.xml` excludes those groups by default. `ComposerScriptsTest` fails if a test class has no script, description or README entry.
 
 *Document workflow*
 
@@ -59,6 +59,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | Command | What it checks |
 | :--- | :--- |
 | `test:tamper-injection` | Tamper matrix: each privileged-insider tactic against the pre-action check and the integrity audit; untouched chains report 100 %. |
+| `test:tamper-detection` | Shared tamper matrix and detection: 27 tactics, the exact set of documents an audit may flag, recomputation of cut lists. |
 | `test:signature-verification` | Every Ed25519 signature verifies; altering any signed field fails verification; signatures survive a key reset. |
 | `test:user-lifecycle-integrity` | Users who signed log entries or have key history cannot be deleted, even with raw SQL; chains stay at 100 %. |
 | `test:key-cache-invalidation` | Entries signed after a key reset verify within the same long-lived process. |
@@ -168,6 +169,16 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | Command | What it checks |
 | :--- | :--- |
 | `test:route-replay` | Legacy route replay: counts, baselines, tie-breaking and CSV output on a small fixture. |
+| `test:system-test-settings` | System test settings: defaults, required values, and refusal of invalid numbers, an unreadable export and a comparison database equal to the test database. |
+| `test:system-test-data` | System test draw and setup: seeded draw in time order, departments by database collation, one staff account per department, official purposes and generated guests. |
+| `test:lifecycle-driver` | Lifecycle driver of the system test: submission, route steps, receipt back and release over HTTP, wrong-department refusals, and failures that name the document, step and action. |
+| `test:system` | Shared-data system test (opt-in, group system): exported routes through the full lifecycle over HTTP on one test database, then verification. Needs SYSTEM_EXPORT and SYSTEM_COMPARE_DB; SYSTEM_DOCS (default 100) and SYSTEM_SEED (default 1) are optional. |
+| `test:test-snapshot` | Test snapshot: changed, deleted and added rows, tables, checkpoints, audit log and result files are restored and checked against a fingerprint; a failed, partial or mismatched restore and a non-test database are refused. |
+| `test:schema-signature` | Schema signature: each missing, unexpected or changed column, index, foreign key (with its rules), trigger, table engine and collation is named by table and object; an unknown schema is refused. |
+| `test:system-environment` | System test environment check: FPM limits from phpinfo text, refusal of test-only variables, the tracking-code override removed, and a description with the known differences and no paths or section names. |
+| `test:system-test-report` | System test summary: the run figures, distributions by purpose and route length, tactics that flag other documents, a not-passed start for findings, and no section, title or guest name. |
+| `test:tamper-findings` | Findings of one tamper tactic from made-up observations: each kind of finding, a null expectation and a tactic without finding. |
+| `test:http-client-command` | The built-in server command: ini values come before the server option, none gives the usual command, and servers with different ini values are never shared. |
 | `test:evidence-runner` | `composer run evidence` runs every thesis step into its own subfolder of one evidence folder, with a README index. |
 | `test:stats` | Median and 95th-percentile helpers. |
 | `test:barrier` | The live-concurrency barrier keeps partial results when a worker fails. |
@@ -240,6 +251,40 @@ Not applicable on an offline LAN (`ThreatActor::NOT_APPLICABLE`): botnet DDoS, i
 **Workflow rules.** Officers are bound by the department-step rule like staff: acting on a document outside their step gives "Action Denied". They keep intake, the final Records receive, and release.
 
 **Seeders.** `fast-seed.php` and `import-legacy.php` rely on the database unique key for tracking codes and retry the chunk on MySQL duplicate error 1062; there is no in-memory duplicate check. Under `APP_ENV=testing`, `fast-seed.php` only clears the test cache in `.test/` and leaves PHP sessions alone.
+
+## System test
+
+`composer run test:system` takes documents' routes from the legacy routing export through the whole lifecycle over HTTP on one shared test database (submission, every route step, receipt back, release), verifies the result with an integrity audit, then runs the 25 tamper tactics that need no integrity key on that data, one at a time, restoring a verified snapshot before each. It is opt-in (PHPUnit group `system`): `composer test`, `vendor/bin/phpunit` and CI never run it.
+
+```
+SYSTEM_EXPORT="/absolute/path/to/dts_docroutes.csv" SYSTEM_COMPARE_DB=deped_dts composer run test:system
+```
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `SYSTEM_EXPORT` | none, required | Absolute path of the legacy routing export. Only the section names, the purpose category and the order of documents reach the database; remarks, senders and receivers are never read. |
+| `SYSTEM_COMPARE_DB` | none, required | The database whose schema the test database is compared with. It is read through `information_schema` only, and it must not be the test database. |
+| `SYSTEM_DOCS` | 100 | Number of documents to draw. A whole number of 1 or more. |
+| `SYSTEM_SEED` | 1 | Seed of the draw; the same seed draws the same documents. |
+
+**The run fails; it never skips.** A missing or invalid setting (`SYSTEM_DOCS=abc`, `0` or `-5` do not fall back to the default), an unreadable export, `SYSTEM_COMPARE_DB` equal to the test database, `TEST_BASE_URL` or any `DTS_TEST_*` variable set, a missing php-fpm binary, and any failed phase stop the run with the reason. It never runs on fewer documents than asked. A failure in the lifecycle or verification phase stops the run at once; tamper mismatches are collected and reported together at the end, after the results files are written.
+
+**Known differences from the production setup** (also written to `environment.json`): the PHP built-in server instead of NGINX with PHP-FPM (the FPM memory and time limits are read from `php-fpm -i` and applied), the database `deped_dts_test` instead of the comparison database, test keys instead of the project keys, the Security PIN cache of the test configuration, and rate limiting turned off. Test accounts are created for every department a drawn route needs. Results contain no section names.
+
+## System test results
+
+`composer run test:system` writes four files into the run folder (`storage/test-results/<run_id>/`). None holds a section name, a document title or a guest name.
+
+| File | Content |
+| :--- | :--- |
+| `environment.json` | PHP, FPM, MySQL, schema comparison with `SYSTEM_COMPARE_DB`, settings and known differences. |
+| `system-test.csv` | One row per run: documents, seed, unique tracking codes, `hand_offs`, `signed_actions`, `wrong_department_refusals`, log entries, signatures checked and failed, `verified_percentage` (Phase 2, untampered), tactics run and as expected, automatic freezes, findings, duration, time and commit. |
+| `system-test-tamper.csv` | One row per tactic (25): document, expected and observed pre-action and audit detection, channels, documents flagged against expected, the audit's own `verified_percentage` and `failed_entries`. |
+| `system-test-summary.md` | The same figures as text, with the documents by purpose category and route length, and the tactics that flag other documents. A run with findings starts with "NOT PASSED". |
+
+`hand_offs` is the number of receipts recorded by scanning: one per route step plus the receipt back before release, so steps + 1 per document. `automatic_freezes` counts only freeze entries that are system-signed (no user) and whose signature verifies. The run fails when a tactic's result differs from the matrix or the flagged documents differ from the expected set; the files are written first. `rewrite_whole_chain_with_attacker_keys` also flags documents of the same signers, by design: it replaces their public keys for the period, so the summary lists it apart.
+
+The Verified Percentage of a tactic counts log entries whose hash, link or signature fails. Changes to the document row, the seals or a deleted entry are reported by the audit's other checks (live state, chain seal, entry seal, checkpoint), so a tactic such as `edit_title` is detected although its Verified Percentage is 100.00%. The summary prints this note under the tactic table. `append_forged_log_recomputed_hash_bad_signature` must also be reported on the `log_entry` channel (`TamperMatrix::requiredChannels()`), which shows that the signature check itself ran. A null expectation is written `undecided` in the CSV and in the summary.
 
 ## Manual tests (you start these)
 

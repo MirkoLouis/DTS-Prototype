@@ -12,6 +12,7 @@
         <testsuite name="security"><directory>tests/Security</directory></testsuite>
         <testsuite name="concurrency"><directory>tests/Concurrency</directory></testsuite>
         <testsuite name="benchmark"><directory>tests/Benchmark</directory></testsuite>
+        <testsuite name="system"><directory>tests/System</directory></testsuite>
     </testsuites>
     <extensions>
         <bootstrap class="Tests\Support\Results\ResultsExtension"/>
@@ -20,6 +21,7 @@
         <exclude>
             <group>benchmark</group>
             <group>concurrency</group>
+            <group>system</group>
         </exclude>
     </groups>
 </phpunit>
