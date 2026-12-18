@@ -67,6 +67,19 @@ final class TamperMatrix
     }
 
     /**
+     * The audit channels that must report the tactic, besides any other; read by the findings of the system test.
+     *
+     * The forged entry has a recomputed hash, and the seals flag it too, so they would still catch it if signature
+     * checking were broken. Only the log entry channel shows that the signature itself was checked.
+     *
+     * @return list<string>
+     */
+    public static function requiredChannels(string $tactic): array
+    {
+        return $tactic === 'append_forged_log_recomputed_hash_bad_signature' ? ['log_entry'] : [];
+    }
+
+    /**
      * The fewest route steps a document needs for the tactic to apply.
      */
     public static function minimumSteps(string $tactic): int

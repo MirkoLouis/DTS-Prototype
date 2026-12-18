@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use Tests\Support\TamperFindings;
+use Tests\Support\TamperMatrix;
 
 /**
  * The findings of one tamper tactic, from made-up observations.
@@ -15,7 +16,7 @@ class TamperFindingsTest extends TestCase
     {
         return array_merge([
             'expected_guard' => true, 'detected_guard' => true, 'expected_audit' => true, 'detected_audit' => true,
-            'channels' => ['log_entry'], 'freeze_entry_valid' => true, 'row_changed' => false, 'entries_changed' => false,
+            'channels' => ['log_entry'], 'expected_channels' => [], 'freeze_entry_valid' => true, 'row_changed' => false, 'entries_changed' => false,
             'flagged' => [7], 'expected_flagged' => [7],
         ], $changes);
     }
@@ -89,5 +90,28 @@ class TamperFindingsTest extends TestCase
         ]));
 
         $this->assertCount(4, $findings);
+    }
+
+    // A required channel that the audit did not report is a finding, also when other channels flagged the document
+    public function test_a_required_channel_that_is_missing(): void
+    {
+        $findings = TamperFindings::evaluate($this->observation(['channels' => ['entry_seal', 'chain_seal'], 'expected_channels' => ['log_entry']]));
+
+        $this->assertSame(['audit expected channel log_entry, observed channels: entry_seal,chain_seal'], $findings);
+    }
+
+    // Required channels that are all reported, among others, are no finding
+    public function test_required_channels_that_are_reported(): void
+    {
+        $findings = TamperFindings::evaluate($this->observation(['channels' => ['chain_seal', 'log_entry'], 'expected_channels' => ['log_entry']]));
+
+        $this->assertSame([], $findings);
+    }
+
+    // The matrix requires the log entry channel for the forged entry with a bad signature, and names none for other tactics
+    public function test_the_matrix_requires_the_log_entry_channel_for_the_bad_signature_tactic(): void
+    {
+        $this->assertSame(['log_entry'], TamperMatrix::requiredChannels('append_forged_log_recomputed_hash_bad_signature'));
+        $this->assertSame([], TamperMatrix::requiredChannels('edit_title'));
     }
 }

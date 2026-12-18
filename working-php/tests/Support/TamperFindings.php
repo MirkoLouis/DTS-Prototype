@@ -12,7 +12,7 @@ final class TamperFindings
      * freeze and no-change rules follow from what the pre-action check detected.
      *
      * @param array{
-     *     expected_guard: ?bool, detected_guard: bool, expected_audit: ?bool, detected_audit: bool, channels: list<string>,
+     *     expected_guard: ?bool, detected_guard: bool, expected_audit: ?bool, detected_audit: bool, channels: list<string>, expected_channels: list<string>,
      *     freeze_entry_valid: bool, row_changed: bool, entries_changed: bool,
      *     flagged: list<int>, expected_flagged: list<int>
      * } $observation
@@ -30,6 +30,14 @@ final class TamperFindings
                 'audit expected %s, observed %s (channels: %s)',
                 self::text($observation['expected_audit']),
                 self::text($observation['detected_audit']),
+                implode(',', $observation['channels']) ?: 'none'
+            );
+        }
+        $missingChannels = array_diff($observation['expected_channels'], $observation['channels']);
+        if ($missingChannels !== []) {
+            $findings[] = sprintf(
+                'audit expected channel %s, observed channels: %s',
+                implode(',', $missingChannels),
                 implode(',', $observation['channels']) ?: 'none'
             );
         }

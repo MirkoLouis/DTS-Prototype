@@ -377,7 +377,7 @@ class SystemTest extends TestCase
         $findings = TamperFindings::evaluate([
             'expected_guard' => $expectedGuard, 'detected_guard' => $detectedGuard,
             'expected_audit' => $expectedAudit, 'detected_audit' => $detectedAudit,
-            'channels' => $channels, 'freeze_entry_valid' => $freezeEntryValid,
+            'channels' => $channels, 'expected_channels' => TamperMatrix::requiredChannels($tactic), 'freeze_entry_valid' => $freezeEntryValid,
             'row_changed' => $rowChanged, 'entries_changed' => $entriesChanged,
             'flagged' => $flagged, 'expected_flagged' => $expectedFlagged,
         ]);
