@@ -175,4 +175,70 @@ class RouteReplayTest extends TestCase
         array_map('unlink', glob($dir . '/*.csv'));
         rmdir($dir);
     }
+
+    // Rows for one document: a Records row from $from accepted at $when, then the routed sections and a hand-back
+    private function candidateRows(int $firstAction, string $from, string $when, array $route): array
+    {
+        $rows = [];
+        foreach (array_merge(['Records Unit- Receiving'], $route, ['Records- Releasing']) as $i => $section) {
+            $rows[] = [
+                'action_id' => (string) ($firstAction + $i), 'document_id' => '1',
+                'route_fromsection' => $i === 0 ? $from : 'Elsewhere', 'route_tosection' => $section,
+                'route_purpose' => 'For Approval/Signature', 'datetime_forwarded' => '2022-06-01 08:00:00',
+                'datetime_route_accepted' => $when,
+            ];
+        }
+        return $rows;
+    }
+
+    // A candidate is the lower-cased purpose, the route without hand-backs, the time, the Records action and the submitting section
+    public function test_candidates_carry_purpose_route_time_and_submitting_section(): void
+    {
+        $rows = $this->candidateRows(1, ' Tambo Central School ', '2022-06-01 08:10:00', ['Cash Unit', 'Budget Services']);
+        $this->assertSame([[
+            'purpose' => 'for approval/signature', 'route' => ['Cash Unit', 'Budget Services'],
+            'when' => '2022-06-01 08:10:00', 'action' => 1, 'from' => 'Tambo Central School',
+        ]], (new RouteReplay())->candidates($rows));
+    }
+
+    // 12 usable documents; the "others", undated and never-routed ones are not candidates
+    public function test_candidates_leave_out_others_undated_and_unrouted_documents(): void
+    {
+        $candidates = (new RouteReplay())->candidates(fn() => RouteReplay::readCsv(BASE_PATH . '/tests/Fixtures/legacy-routes-system.csv'));
+        $this->assertCount(12, $candidates);
+        $this->assertNotContains('others', array_column($candidates, 'purpose'));
+        $this->assertNotContains('', array_column($candidates, 'from'));
+        $lengths = array_unique(array_map(fn($c) => count($c['route']), $candidates));
+        sort($lengths);
+        $this->assertSame([1, 2, 3, 4], $lengths);
+        $times = array_column($candidates, 'when');
+        $sorted = $times;
+        sort($sorted);
+        $this->assertSame($sorted, $times);
+        $this->assertCount(12, array_unique($times));
+    }
+
+    // Shuffled rows give the same candidates, and a time tie is broken by action id
+    public function test_candidates_do_not_depend_on_row_order(): void
+    {
+        $rows = array_merge(
+            $this->candidateRows(10, 'Section B', '2022-06-01 08:10:00', ['Cash Unit']),
+            $this->candidateRows(1, 'Section A', '2022-06-01 08:10:00', ['Budget Services']),
+        );
+        // Both documents share document_id 1 in the helper, so give the second its own
+        foreach ($rows as $i => $row) {
+            $rows[$i]['document_id'] = $row['action_id'] >= 10 ? '2' : '1';
+        }
+        $replay = new RouteReplay();
+        $this->assertSame($replay->candidates($rows), $replay->candidates(array_reverse($rows)));
+        $this->assertSame([1, 10], array_column($replay->candidates($rows), 'action'));
+    }
+
+    // The small fixture has no route_fromsection column
+    public function test_a_missing_fromsection_column_gives_an_empty_submitting_section(): void
+    {
+        $candidates = (new RouteReplay())->candidates(fn() => RouteReplay::readCsv(BASE_PATH . '/tests/Fixtures/legacy-routes-small.csv'));
+        $this->assertCount(3, $candidates);
+        $this->assertSame([''], array_values(array_unique(array_column($candidates, 'from'))));
+    }
 }
