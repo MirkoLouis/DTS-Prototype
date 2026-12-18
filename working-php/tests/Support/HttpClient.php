@@ -14,7 +14,7 @@ class HttpClient extends HttpSession
     // Parallel workers given to the built-in server (PHP_CLI_SERVER_WORKERS)
     public const CLI_SERVER_WORKERS = 16;
 
-    // Built-in servers this process started, by whether rate limiting is on: [processes, urls]
+    // Built-in servers this process started, by slot (rate limiting on or off, plus any ini values): [processes, urls]
     private static array $processes = [];
     private static array $startedUrls = [];
 
@@ -23,23 +23,60 @@ class HttpClient extends HttpSession
      */
     public static function start(): self
     {
-        return self::launch(true);
+        return self::launch(true, []);
     }
 
     /**
      * Like start(), but the server runs with RATE_LIMIT_ENABLED=false, for suites that send more guest requests
      * from one IP than the per-IP limits allow (many submissions, benchmark loops). With TEST_BASE_URL the external
      * server's own setting applies, so it must be started with RATE_LIMIT_ENABLED=false for those suites.
+     * $ini sets PHP ini values for the server (for example the PHP-FPM limits); servers with different values are not shared.
+     *
+     * @param array<string,string> $ini
      */
-    public static function startWithoutRateLimit(): self
+    public static function startWithoutRateLimit(array $ini = []): self
     {
-        return self::launch(false);
+        return self::launch(false, $ini);
     }
 
     /**
-     * Start (or reuse) the server for the given rate-limit setting, or attach to TEST_BASE_URL when set.
+     * The command that starts the built-in server: ini values as -d options before -S, as an argument array.
+     *
+     * @param array<string,string> $ini
+     * @return list<string>
      */
-    private static function launch(bool $rateLimited): self
+    public static function serverCommand(int $port, array $ini): array
+    {
+        $command = [PHP_BINARY];
+        foreach ($ini as $key => $value) {
+            array_push($command, '-d', "$key=$value");
+        }
+
+        return array_merge($command, ['-S', "127.0.0.1:{$port}", '-t', 'public', 'public/index.php']);
+    }
+
+    /**
+     * The name under which a started server is kept: rate limiting on or off, plus the ini values (sorted) when there are any.
+     *
+     * @param array<string,string> $ini
+     */
+    public static function slotName(bool $rateLimited, array $ini): string
+    {
+        $slot = $rateLimited ? 'limited' : 'unlimited';
+        if ($ini === []) {
+            return $slot;
+        }
+        ksort($ini);
+
+        return $slot . ':' . json_encode($ini, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Start (or reuse) the server for the given rate-limit setting and ini values, or attach to TEST_BASE_URL when set.
+     *
+     * @param array<string,string> $ini
+     */
+    private static function launch(bool $rateLimited, array $ini): self
     {
         // An external server (nginx/FPM) takes priority
         $external = getenv('TEST_BASE_URL');
@@ -52,7 +89,7 @@ class HttpClient extends HttpSession
         }
 
         // Reuse a server this process already started
-        $slot = $rateLimited ? 'limited' : 'unlimited';
+        $slot = self::slotName($rateLimited, $ini);
         if (isset(self::$startedUrls[$slot])) {
             return new self(self::$startedUrls[$slot]);
         }
@@ -65,7 +102,7 @@ class HttpClient extends HttpSession
         // Launch the server with the testing environment and parallel workers
         $env = array_merge(getenv(), ['APP_ENV' => 'testing', 'PHP_CLI_SERVER_WORKERS' => (string) self::CLI_SERVER_WORKERS]);
         $env['RATE_LIMIT_ENABLED'] = $rateLimited ? 'true' : 'false';
-        $cmd = [PHP_BINARY, '-S', "127.0.0.1:{$port}", '-t', 'public', 'public/index.php'];
+        $cmd = self::serverCommand($port, $ini);
         $process = proc_open($cmd, [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, BASE_PATH, $env);
         if (!is_resource($process)) {
             throw new RuntimeException('Could not start the PHP built-in server.');

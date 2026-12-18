@@ -3,6 +3,7 @@
 namespace Tests\Workflow;
 
 use App\Common\Database\Database;
+use Tests\Support\SchemaSignature;
 use Tests\Support\TestDatabase;
 use Tests\TestCase;
 
@@ -260,24 +261,12 @@ class MasterMigrationTest extends TestCase
         TestDatabase::runSqlFile(BASE_PATH . $relativePath);
     }
 
-    // Everything that defines the schema: per table its engine and collation, columns, indexes and foreign keys
+    // The test database's schema signature (tables, columns, indexes, foreign keys and triggers)
     private function schemaSignature(): array
     {
-        $db = Database::getInstance();
-        $signature = [];
-        $tables = $db->query('SELECT TABLE_NAME, ENGINE, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME')->fetchAll(\PDO::FETCH_ASSOC);
-        foreach ($tables as $table) {
-            $name = $table['TABLE_NAME'];
-            $params = [':t' => $name];
-            $signature[$name] = [
-                'table' => $table,
-                'columns' => $db->query('SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, EXTRA, COLLATION_NAME, GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t ORDER BY ORDINAL_POSITION', $params)->fetchAll(\PDO::FETCH_ASSOC),
-                'indexes' => $db->query('SELECT INDEX_NAME, SEQ_IN_INDEX, COLUMN_NAME, NON_UNIQUE, COLLATION, INDEX_TYPE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t ORDER BY INDEX_NAME, SEQ_IN_INDEX', $params)->fetchAll(\PDO::FETCH_ASSOC),
-                'foreign_keys' => $db->query('SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, rc.UPDATE_RULE, rc.DELETE_RULE FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS rc ON rc.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND rc.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND rc.TABLE_NAME = k.TABLE_NAME WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = :t ORDER BY k.CONSTRAINT_NAME, k.ORDINAL_POSITION', $params)->fetchAll(\PDO::FETCH_ASSOC),
-            ];
-        }
+        $name = (string) Database::getInstance()->query('SELECT DATABASE()')->fetchColumn();
 
-        return $signature;
+        return SchemaSignature::of($name);
     }
 
     // Whether a table exists in the connected database

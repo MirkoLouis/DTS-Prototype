@@ -170,6 +170,9 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:route-replay` | Legacy route replay: counts, baselines, tie-breaking and CSV output on a small fixture. |
 | `test:system-test-settings` | System test settings: defaults, required values, and refusal of invalid numbers, an unreadable export and a comparison database equal to the test database. |
 | `test:system-test-data` | System test draw and setup: seeded draw in time order, departments by database collation, one staff account per department, official purposes and generated guests. |
+| `test:schema-signature` | Schema signature: each missing, unexpected or changed column, index, foreign key (with its rules), trigger, table engine and collation is named by table and object; an unknown schema is refused. |
+| `test:system-environment` | System test environment check: FPM limits from phpinfo text, refusal of test-only variables, the tracking-code override removed, and a description with the known differences and no paths or section names. |
+| `test:http-client-command` | The built-in server command: ini values come before the server option, none gives the usual command, and servers with different ini values are never shared. |
 | `test:evidence-runner` | `composer run evidence` runs every thesis step into its own subfolder of one evidence folder, with a README index. |
 | `test:stats` | Median and 95th-percentile helpers. |
 | `test:barrier` | The live-concurrency barrier keeps partial results when a worker fails. |
