@@ -20,7 +20,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | Command | What it runs |
 | :--- | :--- |
 | `composer test` | Unit, workflow and HTTP suites only. |
-| `vendor/bin/phpunit` | Default suites: unit, workflow, HTTP and security (concurrency and benchmark are excluded by group). |
+| `vendor/bin/phpunit` | Default suites: unit, workflow, HTTP and security (concurrency, benchmark and system are excluded by group). |
 | `composer test:security` | Tamper-injection tactics and HTTP attack tests, tagged by threat actor. |
 | `composer test:concurrency` | Kiosk-burst and simultaneous-action tests against `php -S` started with 16 workers (`PHP_CLI_SERVER_WORKERS=16`) with rate limiting off (100 submissions from one IP); set `TEST_BASE_URL` to target an nginx/FPM deployment instead, which then must run with `RATE_LIMIT_ENABLED=false`. The parallelism check is timing-sensitive and can fail on a heavily loaded machine. |
 | `composer test:workflow` | Thesis: document workflow from submission and intake to receive, complete and release (`LifecycleTest`), with the department-step rules for officers and admins (`OfficerStepRuleTest`, `AdminStepRuleTest`). PHPUnit group `thesis-workflow`. |
@@ -29,7 +29,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `composer bench` | Performance benchmark. Seeds through `scripts/seeders/fast-seed.php` (the `seed:fast` logic, direct DB inserts); 100,000 documents took 83.8 s in a logged run, so 1,000,000 takes about 14 minutes if it scales linearly. Defaults to 1,000,000 documents and 1,000 iterations; full run: `BENCH_DOCS=1000000 BENCH_ITERATIONS=1000 composer bench`. Smaller runs: e.g. `BENCH_DOCS=10000`. Set `BENCH_HTTP=0` to skip HTTP timings. The guest `/track` loop runs against a server with rate limiting off; with `TEST_BASE_URL` the external server needs `RATE_LIMIT_ENABLED=false`. |
 | `composer replay -- <path-to-legacy-csv>` | Replays the legacy routing export (`dts_docroutes` CSV) through `HeuristicRoutingService` (`src/Modules/Routing/HeuristicRoutingService.php`); optional second argument is the output directory, and `--records-names="A\|B"` overrides the Records intake section names. Besides the heuristic it scores the baselines `none`, `frequent_so_far` and `static_hindsight` (look-ahead, hindsight) into `route-replay-baselines.csv`, and writes `route-replay-purpose-profile.csv`. |
 
-**One script per test class.** Each test class also runs on its own with `composer run test:<name>` (the class name without `Test`, in kebab-case); `composer list` shows the same descriptions. Concurrency and benchmark scripts pass their `--group`, since `phpunit.xml` excludes those groups by default. `ComposerScriptsTest` fails if a test class has no script, description or README entry.
+**One script per test class.** Each test class also runs on its own with `composer run test:<name>` (the class name without `Test`, in kebab-case); `composer list` shows the same descriptions. Concurrency, benchmark and system scripts pass their `--group`, since `phpunit.xml` excludes those groups by default. `ComposerScriptsTest` fails if a test class has no script, description or README entry.
 
 *Document workflow*
 
@@ -171,6 +171,8 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:route-replay` | Legacy route replay: counts, baselines, tie-breaking and CSV output on a small fixture. |
 | `test:system-test-settings` | System test settings: defaults, required values, and refusal of invalid numbers, an unreadable export and a comparison database equal to the test database. |
 | `test:system-test-data` | System test draw and setup: seeded draw in time order, departments by database collation, one staff account per department, official purposes and generated guests. |
+| `test:lifecycle-driver` | Lifecycle driver of the system test: submission, route steps, receipt back and release over HTTP, wrong-department refusals, and failures that name the document, step and action. |
+| `test:system` | Shared-data system test (opt-in, group system): exported routes through the full lifecycle over HTTP on one test database, then verification. Needs SYSTEM_EXPORT and SYSTEM_COMPARE_DB; SYSTEM_DOCS (default 100) and SYSTEM_SEED (default 1) are optional. |
 | `test:test-snapshot` | Test snapshot: changed, deleted and added rows, tables, checkpoints, audit log and result files are restored and checked against a fingerprint; a failed, partial or mismatched restore and a non-test database are refused. |
 | `test:schema-signature` | Schema signature: each missing, unexpected or changed column, index, foreign key (with its rules), trigger, table engine and collation is named by table and object; an unknown schema is refused. |
 | `test:system-environment` | System test environment check: FPM limits from phpinfo text, refusal of test-only variables, the tracking-code override removed, and a description with the known differences and no paths or section names. |

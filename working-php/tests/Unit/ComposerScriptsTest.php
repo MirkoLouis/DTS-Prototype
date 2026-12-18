@@ -10,10 +10,10 @@ use PHPUnit\Framework\TestCase;
 class ComposerScriptsTest extends TestCase
 {
     // Suite folders whose test classes each get a script
-    private const SUITE_DIRS = ['Unit', 'Workflow', 'Http', 'Security', 'Concurrency', 'Benchmark'];
+    private const SUITE_DIRS = ['Unit', 'Workflow', 'Http', 'Security', 'Concurrency', 'Benchmark', 'System'];
 
     // Folders whose classes are excluded by group in phpunit.xml and must name their group
-    private const GROUPED_DIRS = ['Concurrency' => 'concurrency', 'Benchmark' => 'benchmark'];
+    private const GROUPED_DIRS = ['Concurrency' => 'concurrency', 'Benchmark' => 'benchmark', 'System' => 'system'];
 
     // Decoded composer.json
     private static function composer(): array
