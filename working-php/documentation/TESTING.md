@@ -252,6 +252,25 @@ Not applicable on an offline LAN (`ThreatActor::NOT_APPLICABLE`): botnet DDoS, i
 
 **Seeders.** `fast-seed.php` and `import-legacy.php` rely on the database unique key for tracking codes and retry the chunk on MySQL duplicate error 1062; there is no in-memory duplicate check. Under `APP_ENV=testing`, `fast-seed.php` only clears the test cache in `.test/` and leaves PHP sessions alone.
 
+## System test
+
+`composer run test:system` takes documents' routes from the legacy routing export through the whole lifecycle over HTTP on one shared test database (submission, every route step, receipt back, release), verifies the result with an integrity audit, then runs the 25 tamper tactics that need no integrity key on that data, one at a time, restoring a verified snapshot before each. It is opt-in (PHPUnit group `system`): `composer test`, `vendor/bin/phpunit` and CI never run it.
+
+```
+SYSTEM_EXPORT="/absolute/path/to/dts_docroutes.csv" SYSTEM_COMPARE_DB=deped_dts composer run test:system
+```
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `SYSTEM_EXPORT` | none, required | Absolute path of the legacy routing export. Only the section names, the purpose category and the order of documents reach the database; remarks, senders and receivers are never read. |
+| `SYSTEM_COMPARE_DB` | none, required | The database whose schema the test database is compared with. It is read through `information_schema` only, and it must not be the test database. |
+| `SYSTEM_DOCS` | 100 | Number of documents to draw. A whole number of 1 or more. |
+| `SYSTEM_SEED` | 1 | Seed of the draw; the same seed draws the same documents. |
+
+**The run fails; it never skips.** A missing or invalid setting (`SYSTEM_DOCS=abc`, `0` or `-5` do not fall back to the default), an unreadable export, `SYSTEM_COMPARE_DB` equal to the test database, `TEST_BASE_URL` or any `DTS_TEST_*` variable set, a missing php-fpm binary, and any failed phase stop the run with the reason. It never runs on fewer documents than asked. A failure in the lifecycle or verification phase stops the run at once; tamper mismatches are collected and reported together at the end, after the results files are written.
+
+**Known differences from the production setup** (also written to `environment.json`): the PHP built-in server instead of NGINX with PHP-FPM (the FPM memory and time limits are read from `php-fpm -i` and applied), the database `deped_dts_test` instead of the comparison database, test keys instead of the project keys, the Security PIN cache of the test configuration, and rate limiting turned off. Test accounts are created for every department a drawn route needs. Results contain no section names.
+
 ## System test results
 
 `composer run test:system` writes four files into the run folder (`storage/test-results/<run_id>/`). None holds a section name, a document title or a guest name.
@@ -263,7 +282,9 @@ Not applicable on an offline LAN (`ThreatActor::NOT_APPLICABLE`): botnet DDoS, i
 | `system-test-tamper.csv` | One row per tactic (25): document, expected and observed pre-action and audit detection, channels, documents flagged against expected, the audit's own `verified_percentage` and `failed_entries`. |
 | `system-test-summary.md` | The same figures as text, with the documents by purpose category and route length, and the tactics that flag other documents. A run with findings starts with "NOT PASSED". |
 
-`hand_offs` is the number of receipts recorded by scanning: one per route step plus the receipt back at the start of the route, so steps + 1 per document. `automatic_freezes` counts only freeze entries that are system-signed (no user) and whose signature verifies. The run fails when a tactic's result differs from the matrix or the flagged documents differ from the expected set; the files are written first. `rewrite_whole_chain_with_attacker_keys` also flags documents of the same signers, by design: it replaces their public keys for the period, so the summary lists it apart.
+`hand_offs` is the number of receipts recorded by scanning: one per route step plus the receipt back before release, so steps + 1 per document. `automatic_freezes` counts only freeze entries that are system-signed (no user) and whose signature verifies. The run fails when a tactic's result differs from the matrix or the flagged documents differ from the expected set; the files are written first. `rewrite_whole_chain_with_attacker_keys` also flags documents of the same signers, by design: it replaces their public keys for the period, so the summary lists it apart.
+
+The Verified Percentage of a tactic counts log entries whose hash, link or signature fails. Changes to the document row, the seals or a deleted entry are reported by the audit's other checks (live state, chain seal, entry seal, checkpoint), so a tactic such as `edit_title` is detected although its Verified Percentage is 100.00%. The summary prints this note under the tactic table. `append_forged_log_recomputed_hash_bad_signature` must also be reported on the `log_entry` channel (`TamperMatrix::requiredChannels()`), which shows that the signature check itself ran. A null expectation is written `undecided` in the CSV and in the summary.
 
 ## Manual tests (you start these)
 

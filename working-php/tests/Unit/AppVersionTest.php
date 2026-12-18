@@ -15,7 +15,7 @@ class AppVersionTest extends TestCase
     public function test_current_is_the_version_file(): void
     {
         $this->assertSame(trim((string) file_get_contents(BASE_PATH . '/VERSION')), AppVersion::current());
-        $this->assertSame('2.7.24', AppVersion::current());
+        $this->assertSame('2.7.25', AppVersion::current());
     }
 
     // The README badge names the same version, so the two cannot drift

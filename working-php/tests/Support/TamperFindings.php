@@ -58,7 +58,7 @@ final class TamperFindings
         return $findings;
     }
 
-    // yes or no
+    // The word for a detection result: detected or not detected
     private static function text(bool $value): string
     {
         return $value ? 'detected' : 'not detected';

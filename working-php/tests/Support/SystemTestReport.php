@@ -11,6 +11,9 @@ final class SystemTestReport
     // Why a tactic may flag documents other than the tampered one
     private const OTHER_DOCUMENTS_REASON = 'it replaces the signers\' public keys from before the document\'s first entry, so genuine entries those accounts signed on other documents in that period no longer verify';
 
+    // What the Verified Percentage column counts, so a detected tactic at 100.00% is not read as a miss
+    private const VERIFIED_PERCENTAGE_NOTE = 'The Verified Percentage counts log entries whose hash, link or signature fails. Changes to the document row, the seals or a deleted entry are reported by the audit\'s other checks (live state, chain seal, entry seal, checkpoint), so a tactic can be detected at 100.00%.';
+
     /**
      * The Markdown summary.
      *
@@ -50,7 +53,7 @@ final class SystemTestReport
             '## Run',
             '',
             "- Documents: {$run['documents']} (seed {$run['seed']}), commit {$run['git_commit']}, {$run['run_at']}, duration {$run['duration_s']} s",
-            "- Hand-offs (receipts recorded by scanning, one per route step plus the final receipt back at the start of the route): {$run['hand_offs']}",
+            "- Hand-offs (receipts recorded by scanning, one per route step plus the receipt back before release): {$run['hand_offs']}",
             "- Signed actions: {$run['signed_actions']}",
             "- Wrong-department refusals: {$run['wrong_department_refusals']}",
             "- Log entries: {$run['log_entries']}",
@@ -106,7 +109,7 @@ final class SystemTestReport
                 $tactic['as_expected'] ? 'as expected' : 'FINDING'
             );
         }
-        $lines[] = '';
+        array_push($lines, '', self::VERIFIED_PERCENTAGE_NOTE, '');
 
         return $lines;
     }
@@ -153,10 +156,10 @@ final class SystemTestReport
     // The expectation of a layer: null means the matrix does not decide
     private static function expectation(?bool $expected): string
     {
-        return $expected === null ? 'not decided' : self::observation($expected);
+        return $expected === null ? 'undecided' : self::observation($expected);
     }
 
-    // yes or no
+    // The word for a detection result: detected or not detected
     private static function observation(bool $detected): string
     {
         return $detected ? 'detected' : 'not detected';

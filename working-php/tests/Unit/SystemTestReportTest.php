@@ -60,7 +60,7 @@ class SystemTestReportTest extends TestCase
         $summary = SystemTestReport::summary($this->runFigures(), $this->tactics(), $this->drawn());
 
         $this->assertStringContainsString('Verified Percentage: 100.00%', $summary);
-        $this->assertStringContainsString('Hand-offs (receipts recorded by scanning, one per route step plus the final receipt back at the start of the route): 7', $summary);
+        $this->assertStringContainsString('Hand-offs (receipts recorded by scanning, one per route step plus the receipt back before release): 7', $summary);
         $this->assertStringContainsString('Wrong-department refusals: 3', $summary);
         $this->assertStringContainsString('Signed actions: 20', $summary);
         $this->assertStringContainsString('Tactics as expected: 2 of 2', $summary);
@@ -119,5 +119,27 @@ class SystemTestReportTest extends TestCase
 
         $this->assertStringStartsWith('# System test: NOT PASSED', $summary);
         $this->assertStringContainsString('edit_title: guard expected detected, observed not detected', $summary);
+    }
+
+    // A null expectation reads "undecided", the word the CSV uses
+    public function test_a_null_expectation_reads_undecided(): void
+    {
+        $summary = SystemTestReport::summary($this->runFigures(), [$this->tactic('swap_two_log_payloads', 1, 1, ['expected_guard' => null])], $this->drawn());
+
+        $this->assertStringContainsString('| swap_two_log_payloads | undecided | detected |', $summary);
+        $this->assertStringNotContainsString('not decided', $summary);
+    }
+
+    // A note under the tactic table says what the Verified Percentage counts, so 100.00% on a detected tactic is understood
+    public function test_a_note_explains_the_verified_percentage_of_a_detected_tactic(): void
+    {
+        $summary = SystemTestReport::summary($this->runFigures(), [$this->tactic('edit_title', 1, 1, ['verified_percentage' => 100.0])], $this->drawn());
+
+        $tableEnd = strpos($summary, '| edit_title |');
+        $note = substr($summary, $tableEnd, strpos($summary, '## Tactics that flag other documents') - $tableEnd);
+        $this->assertStringContainsString('The Verified Percentage counts log entries whose hash, link or signature fails', $note);
+        $this->assertStringContainsString('document row, the seals or a deleted entry', $note);
+        $this->assertStringContainsString('(live state, chain seal, entry seal, checkpoint)', $note);
+        $this->assertStringContainsString('a tactic can be detected at 100.00%', $note);
     }
 }
