@@ -11,7 +11,8 @@
  *         'type' => 'text|select|date',
  *         'label' => 'Label Text',
  *         'placeholder' => 'Placeholder text...', // optional
- *         'options' => ['value' => 'Label'] // only for select
+ *         'options' => ['value' => 'Label'], // only for select
+ *         'default' => 'value' // optional, select only: the option chosen when the request names none ('all' if left out)
  *     ]
  * ]
  */
@@ -22,7 +23,7 @@ $filterConfig = $filterConfig ?? [];
     <?php foreach ($filterConfig as $name => $config): ?>
         <?php 
         // A non-string value (?name[]=x) falls back to the default instead of breaking htmlspecialchars()
-        $default = $config['type'] === 'select' ? 'all' : '';
+        $default = $config['type'] === 'select' ? ($config['default'] ?? 'all') : '';
         $value = isset($_GET[$name]) && is_string($_GET[$name]) ? $_GET[$name] : $default;
         ?>
         <div class="flex-grow flex-shrink w-full md:w-auto" style="flex-basis: auto; min-width: 120px;">

@@ -57,6 +57,28 @@ class UserService
     }
 
     /**
+     * Why a username cannot be used, or null when it is free.
+     *
+     * @param mixed $username the submitted username
+     * @param int|null $exceptUserId the account being edited, which may keep its own username
+     */
+    public function usernameConflict(mixed $username, ?int $exceptUserId = null): ?string
+    {
+        $holder = Database::getInstance()->query(
+            'SELECT deactivated_at FROM users WHERE email = :email AND id != :id',
+            [':email' => $username, ':id' => $exceptUserId ?? 0]
+        )->fetch();
+        if (!$holder) {
+            return null;
+        }
+
+        // The users page hides deactivated accounts by default, so say where the holder is
+        return $holder['deactivated_at'] === null
+            ? 'Email already in use by another account.'
+            : 'Email already in use by a deactivated account. Find it with the Deactivated status filter on the Users page.';
+    }
+
+    /**
      * Deactivate an account. The first deactivation time is kept on repeated calls.
      *
      * @throws \DomainException when a user tries to deactivate their own account

@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## 2026-12-18
 
+**Version:** 2.7.24
+
+### Added
+- **Status filter on the Users page**: Active (the default), Deactivated or All Statuses, combined with the search and role filters. Deactivated accounts no longer appear among the active ones. An unknown value lists active accounts.
+
+### Changed
+- Deactivating an account says where to find it afterwards, and a username held by a deactivated account is refused with that reason on create and edit (`UserService::usernameConflict()`, one check for both).
+- The table filter component accepts a `default` option for a select.
+
+### Tests
+- `UserListFilterTest`: the default, each status, unknown and array values, and status together with role and search. `UserDeactivationTest`: the deactivation message and the username refusal.
+
+## 2026-12-18
+
 **Version:** 2.7.23 (dependencies only)
 
 ### Security

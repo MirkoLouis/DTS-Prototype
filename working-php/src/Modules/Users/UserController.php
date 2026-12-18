@@ -32,6 +32,14 @@ class UserController
             $params[':role'] = $role;
         }
         
+        // Active accounts unless deactivated or all accounts are asked for; any other value means active
+        $status = $_GET['status'] ?? '';
+        if ($status === 'deactivated') {
+            $where[] = "deactivated_at IS NOT NULL";
+        } elseif ($status !== 'all') {
+            $where[] = "deactivated_at IS NULL";
+        }
+        
         $whereSql = count($where) > 0 ? "WHERE " . implode(' AND ', $where) : "";
         
         $countSql = "SELECT COUNT(*) as total FROM users $whereSql";
@@ -84,10 +92,10 @@ class UserController
 
         $db = Database::getInstance();
         
-        // Check if email exists
-        $stmt = $db->query("SELECT id FROM users WHERE email = :email", [':email' => $email]);
-        if ($stmt->fetch()) {
-            $_SESSION['error'] = 'Email already in use.';
+        // Each username belongs to one account
+        $conflict = (new UserService())->usernameConflict($email);
+        if ($conflict !== null) {
+            $_SESSION['error'] = $conflict;
             header('Location: /users/create');
             exit;
         }
@@ -154,14 +162,10 @@ class UserController
 
         $db = Database::getInstance();
 
-        // Check if email exists for other users
-        $stmt = $db->query("SELECT id FROM users WHERE email = :email AND id != :id", [
-            ':email' => $email,
-            ':id' => $id
-        ]);
-        
-        if ($stmt->fetch()) {
-            $_SESSION['error'] = 'Email already in use by another account.';
+        // Each username belongs to one account; this account may keep its own
+        $conflict = (new UserService())->usernameConflict($email, (int) $id);
+        if ($conflict !== null) {
+            $_SESSION['error'] = $conflict;
             header("Location: /users/{$id}/edit");
             exit;
         }
@@ -188,7 +192,7 @@ class UserController
         // The service refuses self-deactivation; surface its message as a flash error
         try {
             (new UserService())->deactivate((int) $id, (int) $_SESSION['user_id']);
-            $_SESSION['success'] = 'User deactivated. Their signed history is kept and they can no longer sign in.';
+            $_SESSION['success'] = 'User deactivated. Their signed history is kept and they can no longer sign in. Find the account with the Deactivated status filter.';
         } catch (\DomainException $e) {
             $_SESSION['error'] = $e->getMessage();
         }

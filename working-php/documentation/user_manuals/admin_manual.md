@@ -66,6 +66,11 @@ If you are still using the default password, or an administrator set it, you get
    - Enter your own Security PIN when asked. Wrong PINs count toward the one-minute lockout. Each reset is recorded in the system audit log. Resetting a sign-in password signs that user out of all their sessions (you too, if you reset your own); resetting only the Security PIN does not.
    - *Security Policy:* When a Security PIN is reset, the system archives the user's old public key into `user_public_key_histories` with an `activated_at` / `deactivated_at` timeframe. This ensures older signed documents remain cryptographically verifiable while invalidating the compromised key for future signatures.
 
+3. **Deactivating and Reactivating Accounts:**
+   - Accounts are never deleted. Click **Deactivate** on the Users page: the user can no longer sign in, and their signed history is kept.
+   - The Users page lists **Active** accounts. Set the **Status** filter to **Deactivated** or **All Statuses** to see the others, and click **Reactivate** to let a user sign in again.
+   - A deactivated account keeps its username. A new account cannot use it; reactivate the old account, or edit its username first.
+
 ### 4.2 System Health & Integrity Monitoring (`/system-overview`)
 
 1. **Running a Full System Audit:**
