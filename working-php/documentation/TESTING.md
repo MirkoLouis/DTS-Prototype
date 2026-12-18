@@ -176,6 +176,8 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:test-snapshot` | Test snapshot: changed, deleted and added rows, tables, checkpoints, audit log and result files are restored and checked against a fingerprint; a failed, partial or mismatched restore and a non-test database are refused. |
 | `test:schema-signature` | Schema signature: each missing, unexpected or changed column, index, foreign key (with its rules), trigger, table engine and collation is named by table and object; an unknown schema is refused. |
 | `test:system-environment` | System test environment check: FPM limits from phpinfo text, refusal of test-only variables, the tracking-code override removed, and a description with the known differences and no paths or section names. |
+| `test:system-test-report` | System test summary: the run figures, distributions by purpose and route length, tactics that flag other documents, a not-passed start for findings, and no section, title or guest name. |
+| `test:tamper-findings` | Findings of one tamper tactic from made-up observations: each kind of finding, a null expectation and a tactic without finding. |
 | `test:http-client-command` | The built-in server command: ini values come before the server option, none gives the usual command, and servers with different ini values are never shared. |
 | `test:evidence-runner` | `composer run evidence` runs every thesis step into its own subfolder of one evidence folder, with a README index. |
 | `test:stats` | Median and 95th-percentile helpers. |
@@ -249,6 +251,19 @@ Not applicable on an offline LAN (`ThreatActor::NOT_APPLICABLE`): botnet DDoS, i
 **Workflow rules.** Officers are bound by the department-step rule like staff: acting on a document outside their step gives "Action Denied". They keep intake, the final Records receive, and release.
 
 **Seeders.** `fast-seed.php` and `import-legacy.php` rely on the database unique key for tracking codes and retry the chunk on MySQL duplicate error 1062; there is no in-memory duplicate check. Under `APP_ENV=testing`, `fast-seed.php` only clears the test cache in `.test/` and leaves PHP sessions alone.
+
+## System test results
+
+`composer run test:system` writes four files into the run folder (`storage/test-results/<run_id>/`). None holds a section name, a document title or a guest name.
+
+| File | Content |
+| :--- | :--- |
+| `environment.json` | PHP, FPM, MySQL, schema comparison with `SYSTEM_COMPARE_DB`, settings and known differences. |
+| `system-test.csv` | One row per run: documents, seed, unique tracking codes, `hand_offs`, `signed_actions`, `wrong_department_refusals`, log entries, signatures checked and failed, `verified_percentage` (Phase 2, untampered), tactics run and as expected, automatic freezes, findings, duration, time and commit. |
+| `system-test-tamper.csv` | One row per tactic (25): document, expected and observed pre-action and audit detection, channels, documents flagged against expected, the audit's own `verified_percentage` and `failed_entries`. |
+| `system-test-summary.md` | The same figures as text, with the documents by purpose category and route length, and the tactics that flag other documents. A run with findings starts with "NOT PASSED". |
+
+`hand_offs` is the number of receipts recorded by scanning: one per route step plus the receipt back at the start of the route, so steps + 1 per document. `automatic_freezes` counts only freeze entries that are system-signed (no user) and whose signature verifies. The run fails when a tactic's result differs from the matrix or the flagged documents differ from the expected set; the files are written first. `rewrite_whole_chain_with_attacker_keys` also flags documents of the same signers, by design: it replaces their public keys for the period, so the summary lists it apart.
 
 ## Manual tests (you start these)
 

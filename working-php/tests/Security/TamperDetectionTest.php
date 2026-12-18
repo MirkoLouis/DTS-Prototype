@@ -171,6 +171,23 @@ class TamperDetectionTest extends TestCase
         $this->assertSame([$documents[0]['id']], TamperDetection::flaggedDocuments($this->audit()));
     }
 
+    // The freeze entry counts only when it is the newest entry, has no user and verifies with the system key
+    public function test_the_system_freeze_entry_is_recognised_and_a_forged_one_is_not(): void
+    {
+        $documents = $this->completedDocuments(2);
+        $this->assertFalse(TamperDetection::newestEntryIsSystemFreeze($documents[0]['id']));
+
+        TamperMatrix::apply('edit_title', $this->pdo(), $documents[0]['id']);
+        $this->assertTrue(TamperDetection::preAction($documents[0]['id'], $this->fx['users']['admin']));
+        $this->assertTrue(TamperDetection::newestEntryIsSystemFreeze($documents[0]['id']));
+        $this->assertFalse(TamperDetection::newestEntryIsSystemFreeze($documents[1]['id']));
+
+        $db = Database::getInstance();
+        $newestId = (int) $db->query('SELECT MAX(id) FROM document_logs WHERE document_id = :id', [':id' => $documents[0]['id']])->fetchColumn();
+        $db->query('UPDATE document_logs SET remarks = :r WHERE id = :id', [':r' => 'edited', ':id' => $newestId]);
+        $this->assertFalse(TamperDetection::newestEntryIsSystemFreeze($documents[0]['id']), 'A freeze entry whose text was edited no longer verifies.');
+    }
+
     // The second step goes; a route with a single step has none to skip
     public function test_skip_department_removes_the_second_step(): void
     {

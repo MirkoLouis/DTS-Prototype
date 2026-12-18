@@ -36,6 +36,34 @@ final class TamperDetection
     }
 
     /**
+     * Whether the newest entry of the document is a System Auto-Freeze: no user, and a signature that verifies with the
+     * system key over the message built from the stored hash of the entry before it.
+     */
+    public static function newestEntryIsSystemFreeze(int $documentId): bool
+    {
+        $newest = Database::getInstance()->query('SELECT * FROM document_logs WHERE document_id = :id ORDER BY id DESC LIMIT 1', [':id' => $documentId])->fetch();
+        if (!$newest || $newest['action'] !== 'System Auto-Freeze' || $newest['user_id'] !== null) {
+            return false;
+        }
+
+        // The real previous hash is the stored hash of the entry before, never the newest entry's own previous_hash column
+        $previous = Database::getInstance()->query(
+            'SELECT hash FROM document_logs WHERE document_id = :id AND id < :newest ORDER BY id DESC LIMIT 1',
+            [':id' => $documentId, ':newest' => $newest['id']]
+        )->fetchColumn();
+        $message = HashChainService::signedMessage(
+            $documentId,
+            $newest['action'],
+            HashChainService::logTimestamp($newest['created_at']),
+            $previous === false ? HashChainService::GENESIS_HASH : $previous,
+            (string) $newest['document_state_hash'],
+            (string) ($newest['remarks'] ?? '')
+        );
+
+        return DigitalSignatureService::verifySignature(null, $newest['created_at'], $message, $newest['signature'])['valid'];
+    }
+
+    /**
      * The audit channels that flag one document: live state, log entry, chain seal, entry seal, checkpoint file or head.
      *
      * @return list<string>
