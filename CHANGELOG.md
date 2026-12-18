@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-18
+
+**Version:** 2.7.23 (dependencies only)
+
+### Security
+- **`symfony/cache` removed**, with the packages only it needed. No application code used it (`App\Common\Cache\Cache` is the project's own). This also ends advisories CVE-2026-149635 and CVE-2026-149637 (Redis connections without TLS; the system has no Redis).
+- **`masterminds/html5` 2.10.1 → 2.13.0** (used by dompdf for the tracking slip), which fixes GHSA-pj59-fvjc-74pp and GHSA-6c7p-58mg-f5jv. Other locked packages moved to their newest compatible versions.
+
+### Changed
+- **`composer.json` resolves dependencies for PHP 8.3.0** (`config.platform.php`), the stated minimum. Without it, `composer update` on PHP 8.5 locked packages that need PHP 8.4, and an installation on PHP 8.3 would fail.
+
 ## 2026-12-15
 
 **Version:** 2.7.23

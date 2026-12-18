@@ -155,4 +155,4 @@ The DTS is designed to run without stopping. Three things must be in place on th
 - **Q: After an update, does the tracking slip (PDF) still open?**  
   *A:* Check it once: open a tracking slip from a document page and from the guest success page in the browsers your office uses. The PDF must display. If it shows a blank or blocked page, report the browser and its version to the developers.
 - **Q: Why does clearing cache fail on certain pages?**  
-  *A:* Caching uses Symfony Cache backed by database/filesystem storage. Click **Clear System Cache** on `/admin-dashboard` or `/clear-personal-cache` to invalidate stale cached analytics.
+  *A:* Cached figures are kept in the database (`cache` table) and cached pages as files in `cache/responses/`. Click **Clear System Cache** on `/admin-dashboard` or `/clear-personal-cache` to invalidate stale cached analytics.

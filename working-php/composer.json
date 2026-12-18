@@ -15,7 +15,6 @@
         "ext-zip": "*",
         "chillerlan/php-qrcode": "^6.0",
         "dompdf/dompdf": "^3.0",
-        "symfony/cache": "^7.4",
         "openspout/openspout": "^5.3"
     },
     "require-dev": {
@@ -35,7 +34,10 @@
         }
     },
     "config": {
-        "process-timeout": 0
+        "process-timeout": 0,
+        "platform": {
+            "php": "8.3.0"
+        }
     },
     "scripts": {
         "test": "phpunit --testsuite unit,workflow,http",
