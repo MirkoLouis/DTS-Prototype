@@ -239,7 +239,7 @@
         "test:no-inline-script": "No rendered page has executable inline JavaScript, an event handler attribute or a javascript: URL; every script is a local file; text in a JSON data block cannot break out of it.",
         "test:security-headers": "Every PHP response (page, JSON, redirect, error page, download) carries the enforced Content Security Policy, X-Frame-Options, X-Content-Type-Options and Referrer-Policy exactly once, and no X-Powered-By, report-only policy or HSTS.",
         "test:content-type": "Every route answers with a Content-Type that matches its body (JSON, HTML in UTF-8, PDF, archive, spreadsheet, CSV), downloads carry a Content-Disposition.",
-        "test:nginx-security-headers": "The NGINX template adds the same headers once (policy text generated from the PHP constant), hides PHP's copy, sets server_tokens off, passes nginx -t and, run as a temporary instance, answers static files and the gateway page with the headers.",
+        "test:nginx-security-headers": "The NGINX template adds the same headers once (policy text generated from the PHP constant), hides PHP's copy, sets server_tokens off, allows only TLS ciphers with forward secrecy, passes nginx -t and, run as a temporary instance, answers static files and the gateway page with the headers.",
         "test:json-data-block": "The JSON data block helper escapes script and comment endings, quotes and ampersands, and refuses unsafe element ids.",
         "test:tracking-form-print": "Print-tracking-form links on officer pages, none for staff; the slip PDF is served only to the submitting session or to staff allowed to view the document.",
         "test:cache-query-string": "The response cache stores bare URLs only; URLs with a query string create no cache files.",
