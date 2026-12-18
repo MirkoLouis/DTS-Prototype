@@ -49,7 +49,7 @@ There is no framework. One front controller loads Composer's autoloader, registe
 flowchart TB
   Req[Request] --> Web[nginx :8000 TLS, or php -S on Windows dev]
   Web --> Idx[public/index.php]
-  Idx --> H[SecurityHeaders::send: CSP self only, X-Frame-Options DENY, nosniff]
+  Idx --> H[SecurityHeaders::send: CSP self only, X-Frame-Options DENY, nosniff, camera for this site only, same-origin opener and resource policies]
   H --> S[SessionService::start: files in storage/sessions, HttpOnly, SameSite=Strict]
   S --> T[CSRF token created in the session if missing]
   T --> P[PjaxRedirect::register: redirect becomes 204 + X-PJAX-Location]

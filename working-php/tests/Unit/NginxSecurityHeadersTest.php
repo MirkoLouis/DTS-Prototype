@@ -70,7 +70,7 @@ class NginxSecurityHeadersTest extends TestCase
         return [$outside, $matches[0]];
     }
 
-    // The four headers are added with "always" at server level, with the policy text of the PHP constant
+    // The headers are added with "always" at server level, with the policy text of the PHP constant
     public function test_rendered_config_adds_every_header_with_the_php_policy(): void
     {
         $config = $this->rendered();
@@ -80,7 +80,7 @@ class NginxSecurityHeadersTest extends TestCase
             $this->assertStringContainsString("add_header {$name} \"{$value}\" always;", $config, $name);
         }
         $this->assertStringContainsString(SecurityHeaders::POLICY, $config);
-        $this->assertCount(4, SecurityHeaders::HEADERS);
+        $this->assertCount(7, SecurityHeaders::HEADERS);
 
         // The template itself carries placeholders, the rendered text none
         $this->assertStringContainsString('__SECURITY_HEADERS__', $this->template());

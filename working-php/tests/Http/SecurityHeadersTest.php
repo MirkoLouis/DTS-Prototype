@@ -25,7 +25,10 @@ class SecurityHeadersTest extends TestCase
         $this->assertSame(self::EXPECTED_POLICY, SecurityHeaders::POLICY);
         $this->assertSame('Content-Security-Policy', SecurityHeaders::HEADER_NAME);
         $this->assertSame(
-            ['Content-Security-Policy', 'X-Frame-Options', 'X-Content-Type-Options', 'Referrer-Policy'],
+            [
+                'Content-Security-Policy', 'X-Frame-Options', 'X-Content-Type-Options', 'Referrer-Policy',
+                'Permissions-Policy', 'Cross-Origin-Opener-Policy', 'Cross-Origin-Resource-Policy',
+            ],
             array_keys(SecurityHeaders::HEADERS)
         );
         $this->assertSame(['X-Powered-By'], SecurityHeaders::REMOVED_HEADERS);
