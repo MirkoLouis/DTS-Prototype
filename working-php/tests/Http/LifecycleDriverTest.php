@@ -8,30 +8,44 @@ use Tests\Support\LifecycleDriver;
 use Tests\Support\SystemTestData;
 use Tests\TestCase;
 
+/**
+ * The system test's lifecycle driver on the baseline accounts: a document from submission to release, the refusals of
+ * a wrong department, and failures that name the document, the step and the action.
+ */
 class LifecycleDriverTest extends TestCase
 {
     private int $counter = 0;
 
-    // The driver for a server without rate limiting and the baseline staff accounts
-    private function driver(?string $freezeBeforeStep = null): LifecycleDriver
+    // The driver for a server without rate limiting and the baseline staff accounts; the seams let a test change one run
+    private function driver(?int $freezeBeforeStep = null, ?string $wrongPin = null, bool $changeRowDuringAttempt = false): LifecycleDriver
     {
         $server = HttpClient::startWithoutRateLimit();
         $staff = SystemTestData::staffByDepartment();
-        if ($freezeBeforeStep === null) {
-            return new LifecycleDriver($server, $staff);
-        }
 
-        // Freezes the document between the wrong-department attempt and the receipt at the given step
-        return new class($server, $staff, (int) $freezeBeforeStep) extends LifecycleDriver {
-            public function __construct(HttpClient $server, array $staff, private int $frozenStep)
+        return new class($server, $staff, $freezeBeforeStep, $wrongPin, $changeRowDuringAttempt) extends LifecycleDriver {
+            public function __construct(HttpClient $server, array $staff, private ?int $frozenStep, private ?string $pin, private bool $changeRow)
             {
                 parent::__construct($server, $staff);
             }
 
+            // Freezes the document between the wrong-department attempt and the receipt at the given step
             protected function beforeReceive(int $documentId, int $step): void
             {
                 if ($step === $this->frozenStep) {
                     Database::getInstance()->query("UPDATE documents SET status = 'frozen' WHERE id = :id", [':id' => $documentId]);
+                }
+            }
+
+            protected function wrongDepartmentPin(): string
+            {
+                return $this->pin ?? parent::wrongDepartmentPin();
+            }
+
+            // Bumps the row's version during the attempt
+            protected function afterWrongDepartmentAttempt(int $documentId, int $step): void
+            {
+                if ($this->changeRow) {
+                    Database::getInstance()->query('UPDATE documents SET version = version + 1 WHERE id = :id', [':id' => $documentId]);
                 }
             }
         };
@@ -123,13 +137,45 @@ class LifecycleDriverTest extends TestCase
         $document = $this->document(['Cash Unit', 'Personnel Unit']);
 
         try {
-            $this->driver('2')->run($document);
+            $this->driver(2)->run($document);
             $this->fail('The run should have stopped at step 2.');
         } catch (\RuntimeException $e) {
             $this->assertStringContainsString($document['title'], $e->getMessage());
             $this->assertStringContainsString('step 2', $e->getMessage());
             $this->assertStringContainsString('action receive', $e->getMessage());
             $this->assertStringNotContainsString('Personnel Unit', $e->getMessage());
+        }
+    }
+
+    // An attempt refused for another reason than the department (no PIN, so the scan stops before the workflow) is not accepted as a refusal
+    public function test_a_refusal_for_another_reason_is_not_a_wrong_department_refusal(): void
+    {
+        $document = $this->document(['Cash Unit']);
+
+        try {
+            $this->driver(null, '')->run($document);
+            $this->fail('The run should have stopped at the wrong-department attempt.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString($document['title'], $e->getMessage());
+            $this->assertStringContainsString('step 1', $e->getMessage());
+            $this->assertStringContainsString('action wrong department', $e->getMessage());
+            $this->assertStringNotContainsString('Cash Unit', $e->getMessage());
+        }
+    }
+
+    // A document row that changes during the wrong-department attempt stops the run
+    public function test_a_row_that_changes_during_the_attempt_stops_the_run(): void
+    {
+        $document = $this->document(['Cash Unit']);
+
+        try {
+            $this->driver(null, null, true)->run($document);
+            $this->fail('The run should have stopped at the wrong-department attempt.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString($document['title'], $e->getMessage());
+            $this->assertStringContainsString('step 1', $e->getMessage());
+            $this->assertStringContainsString('action wrong department', $e->getMessage());
+            $this->assertStringNotContainsString('Cash Unit', $e->getMessage());
         }
     }
 }

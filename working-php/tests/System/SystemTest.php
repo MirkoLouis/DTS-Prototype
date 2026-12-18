@@ -20,6 +20,7 @@ use Tests\Support\SystemTestData;
 use Tests\Support\SystemTestSettings;
 use Tests\Support\TamperDetection;
 use Tests\Support\TestDatabase;
+use Tests\Support\TestGuard;
 
 /**
  * The shared-data system test: exported routes through the whole lifecycle over HTTP on one test database, then
@@ -37,6 +38,9 @@ class SystemTest extends TestCase
     // Entries of a released document apart from the two of each step: submitted, accepted, ready, released
     private const ENTRIES_OUTSIDE_STEPS = 4;
 
+    // Events scripts/seal-chains.php writes on a database without documents, in order
+    private const EXPECTED_AUDIT_EVENTS = ['database_sealed', 'chain_seals_upgraded', 'chain_seals_written'];
+
     // The system test run: setup, lifecycle, verification
     public function test_shared_data_system_run(): void
     {
@@ -45,6 +49,7 @@ class SystemTest extends TestCase
         $fpmLimits = $this->checkEnvironment($settings);
 
         $documents = $this->installDocuments($settings);
+        $this->sealDatabase();
         $server = HttpClient::startWithoutRateLimit($fpmLimits);
         $results = $this->runLifecycle($server, $documents);
 
@@ -125,6 +130,29 @@ class SystemTest extends TestCase
     }
 
     /**
+     * Phase 0: record the test database as sealed, as the project database is, by running scripts/seal-chains.php on it
+     * before the first document exists. The record lives in the system audit log (.test/logs), outside the database.
+     */
+    private function sealDatabase(): void
+    {
+        $name = (string) Config::get('database', 'dbname');
+        TestGuard::assertSafe((string) Config::get('app', 'env'), $name);
+
+        $command = [PHP_BINARY, BASE_PATH . '/scripts/seal-chains.php', '--database=' . $name];
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, BASE_PATH, array_merge(getenv(), ['APP_ENV' => 'testing']));
+        if (!is_resource($process)) {
+            $this->fail('Could not start scripts/seal-chains.php.');
+        }
+        $output = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $exitCode = proc_close($process);
+        if ($exitCode !== 0) {
+            $this->fail("scripts/seal-chains.php exited with {$exitCode}:\n{$output}");
+        }
+    }
+
+    /**
      * Phase 1: every document, in time order, from submission to release. Progress goes to STDERR.
      *
      * @param list<array<string,mixed>> $documents
@@ -186,7 +214,7 @@ class SystemTest extends TestCase
         $this->assertNotNull($results['checkpoint'], 'The checkpoint written before the audit was not read.');
         $this->assertSame(0, (int) $results['checkpoint']['missing_heads'], 'checkpoint missing_heads');
         $this->assertTrue($results['checkpoint']['file_intact']);
-        $this->assertAuditLogVerifies($results['audit_log']);
+        $this->assertAuditLogVerifies($results);
         $this->assertSame([], TamperDetection::flaggedDocuments($results));
 
         [$signaturesChecked, $signaturesFailed] = $this->checkSignatures();
@@ -195,15 +223,22 @@ class SystemTest extends TestCase
     }
 
     /**
-     * The system audit log result is keyed and has no bad line. Phases 0 to 2 write no event: the audit log records the
-     * first bulk sealing, backups, restores, credential resets and head exports, and documents are sealed as they are
-     * written. An entry here would be an event this run does not expect.
+     * The system audit log verifies and holds exactly the events scripts/seal-chains.php wrote on the empty database in
+     * Phase 0: the first sealing (naming the test database, with no document sealed), the upgrade record and the sealing
+     * run. The audit results also say the database is sealed. A later entry would be an event this run does not expect.
      */
-    private function assertAuditLogVerifies(array $auditLog): void
+    private function assertAuditLogVerifies(array $results): void
     {
+        $auditLog = $results['audit_log'];
         $this->assertTrue($auditLog['keyed'], 'The audit log is not keyed.');
         $this->assertSame([], $auditLog['bad_lines']);
-        $this->assertSame(0, (int) $auditLog['entries'], 'The run wrote an audit log entry it does not expect.');
+        $this->assertTrue($results['database_sealed'], 'The audit results do not record the database as sealed.');
+
+        $entries = array_map(fn(string $line) => json_decode($line, true), array_values(array_filter(explode("\n", (string) file_get_contents(SystemAuditService::path())), 'strlen')));
+        $this->assertSame(self::EXPECTED_AUDIT_EVENTS, array_column($entries, 'event'));
+        $this->assertCount((int) $auditLog['entries'], $entries);
+        $this->assertSame((string) Config::get('database', 'dbname'), $entries[0]['data']['database']);
+        $this->assertSame(0, $entries[0]['data']['documents_sealed']);
     }
 
     /**

@@ -15,6 +15,9 @@ class LifecycleDriver
     private const RECORDS_UNIT = 'Records Unit';
     private const RECORDS_OFFICER = 'records.unit';
 
+    // Start of the console message that DocumentPolicy's refusal leaves for the browser (DocumentController::scan())
+    private const DENIED_PREFIX = 'Action Denied';
+
     // Sessions by username, created on first use
     private array $sessions = [];
     private Database $db;
@@ -83,6 +86,22 @@ class LifecycleDriver
     }
 
     /**
+     * The Security PIN the wrong-department attempt is posted with; a test overrides it to make the refusal come from the PIN.
+     */
+    protected function wrongDepartmentPin(): string
+    {
+        return TestDatabase::PIN;
+    }
+
+    /**
+     * Called after the wrong-department attempt and before its row and entry check; a test overrides it to change the
+     * document during the attempt.
+     */
+    protected function afterWrongDepartmentAttempt(int $documentId, int $step): void
+    {
+    }
+
+    /**
      * Submit the kiosk form as a new guest and return the document id and tracking code from the redirect.
      *
      * @return array{0:int, 1:string}
@@ -127,10 +146,27 @@ class LifecycleDriver
         $rowBefore = $this->row($id);
         $entriesBefore = $this->entryCount($id);
 
-        $this->scan($title, $step, 'wrong department', $user, $trackingCode, '/tasks', '/tasks');
+        $this->scan($title, $step, 'wrong department', $user, $trackingCode, '/tasks', '/tasks', $this->wrongDepartmentPin());
+        $this->afterWrongDepartmentAttempt($id, $step);
 
         if ($this->row($id) !== $rowBefore || $this->entryCount($id) !== $entriesBefore) {
             throw $this->failure($title, $step, 'wrong department', 'the document row or its entries changed after a refused attempt');
+        }
+        $this->assertRefusedForWrongDepartment($title, $step, $user);
+    }
+
+    /**
+     * Load the page the refusal redirects to and check that it carries the denial of a department that is not at the
+     * step. An unchanged row alone would also pass a rejected CSRF token or PIN. The page text is never put in a message,
+     * because the workflow's own messages can name a department.
+     */
+    private function assertRefusedForWrongDepartment(string $title, int $step, string $user): void
+    {
+        $page = $this->session($user)->get('/tasks')['body'];
+        $found = preg_match('/<script type="application\/json" id="dts-console-error">(.*?)<\/script>/s', $page, $match) === 1;
+        $message = $found ? json_decode($match[1], true) : null;
+        if (!is_string($message) || !str_starts_with($message, self::DENIED_PREFIX)) {
+            throw $this->failure($title, $step, 'wrong department', 'the page after the attempt does not show the denial of a wrong department');
         }
     }
 
@@ -161,9 +197,9 @@ class LifecycleDriver
     /**
      * Scan a tracking code as a user from the page that shows the scan form.
      */
-    private function scan(string $title, int $step, string $action, string $user, string $trackingCode, string $page, string $expectedRedirect): void
+    private function scan(string $title, int $step, string $action, string $user, string $trackingCode, string $page, string $expectedRedirect, string $pin = TestDatabase::PIN): void
     {
-        $this->post($title, $step, $action, $user, $page, '/documents/scan', ['tracking_code' => $trackingCode, 'pin' => TestDatabase::PIN], $expectedRedirect);
+        $this->post($title, $step, $action, $user, $page, '/documents/scan', ['tracking_code' => $trackingCode, 'pin' => $pin], $expectedRedirect);
     }
 
     /**
