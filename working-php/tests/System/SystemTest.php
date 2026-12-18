@@ -218,6 +218,11 @@ class SystemTest extends TestCase
             $this->countRows("SELECT COUNT(*) FROM documents WHERE status = 'completed'"),
             'Every document is released.'
         );
+        $this->assertSame(
+            array_column($lifecycle, 'tracking_code', 'id'),
+            Database::getInstance()->query('SELECT id, tracking_code FROM documents ORDER BY id ASC')->fetchAll(\PDO::FETCH_KEY_PAIR),
+            'The database holds only the documents of the run, each with the tracking code it was submitted with.'
+        );
         $entryCount = $this->countRows('SELECT COUNT(*) FROM document_logs');
         $this->assertSame($expectedEntries, $entryCount);
 

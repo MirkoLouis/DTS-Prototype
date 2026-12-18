@@ -8,11 +8,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - **Shared-data system test** (`composer run test:system`, opt-in, PHPUnit group `system`): takes the routes of documents from the legacy routing export through the whole lifecycle over HTTP on one shared test database, verifies the result with an integrity audit, runs 25 tamper tactics on it, and writes `environment.json`, `system-test.csv`, `system-test-tamper.csv` and `system-test-summary.md` to the run folder. Settings: `SYSTEM_EXPORT` and `SYSTEM_COMPARE_DB` (required), `SYSTEM_DOCS` (default 100) and `SYSTEM_SEED` (default 1). A missing or invalid setting fails with the reason; the test never skips and never runs on fewer documents. Only section names, the purpose category and the order of documents are read from the export; results contain no section names.
-- Support classes with their own tests on synthetic data: `SystemTestSettings`, `SystemEnvironment`, `SystemTestData`, `LifecycleDriver`, `TestSnapshot` (verified snapshot and restore of the test data), `TestGuard`, `SchemaSignature`, `SystemTestReport`.
+- Support classes with their own tests on synthetic data: `SystemTestSettings`, `SystemEnvironment`, `SystemTestData`, `LifecycleDriver`, `TestSnapshot` (verified snapshot and restore of the test data), `SchemaSignature`, `TamperFindings`, `SystemTestReport`.
 - A tactic must be reported on the channels the matrix names: `append_forged_log_recomputed_hash_bad_signature` must be reported on the `log_entry` channel as well (`TamperMatrix::requiredChannels()`), so a signature check that always passes is caught.
 
 ### Changed
-- The tamper matrix, the detection code and the findings moved out of `TamperInjectionTest` into `TamperMatrix`, `TamperDetection` and `TamperFindings`, read by both tests. The flagged documents of a tactic must equal the tampered document plus the documents with an entry signed by an account whose key the tactic planted, dated in that key's period.
+- The tamper matrix and the detection code moved out of `TamperInjectionTest` into `TamperMatrix` and `TamperDetection`, read by both tests. In the system test, the flagged documents of a tactic must equal the tampered document plus the documents with an entry signed by an account whose key the tactic planted, dated in that key's period.
 - `documentation/TESTING.md` describes the system test: command, settings, results files, known differences and that the run fails instead of skipping.
 
 ### Tests

@@ -194,10 +194,10 @@ class RouteReplayTest extends TestCase
     // A candidate is the lower-cased purpose, the route without hand-backs, the time, the Records action and the submitting section
     public function test_candidates_carry_purpose_route_time_and_submitting_section(): void
     {
-        $rows = $this->candidateRows(1, ' Tambo Central School ', '2022-06-01 08:10:00', ['Cash Unit', 'Budget Services']);
+        $rows = $this->candidateRows(1, ' Alpha Elementary School ', '2022-06-01 08:10:00', ['Cash Unit', 'Budget Services']);
         $this->assertSame([[
             'purpose' => 'for approval/signature', 'route' => ['Cash Unit', 'Budget Services'],
-            'when' => '2022-06-01 08:10:00', 'action' => 1, 'from' => 'Tambo Central School',
+            'when' => '2022-06-01 08:10:00', 'action' => 1, 'from' => 'Alpha Elementary School',
         ]], (new RouteReplay())->candidates($rows));
     }
 

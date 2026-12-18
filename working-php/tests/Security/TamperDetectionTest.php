@@ -3,6 +3,7 @@
 namespace Tests\Security;
 
 use App\Common\Database\Database;
+use App\Modules\Integrity\DigitalSignatureService;
 use App\Modules\Integrity\Jobs\ChainCheckpointJob;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
@@ -104,6 +105,39 @@ class TamperDetectionTest extends TestCase
         $results['mismatched_ids'] = array_slice($results['mismatched_ids'], 0, 2);
 
         $this->assertSame($withFullList, TamperDetection::flaggedDocuments($results));
+    }
+
+    // The log entry channel of one document is read from the recomputed list too, never from a cut one
+    public function test_a_cut_entry_list_does_not_hide_the_log_entry_channel(): void
+    {
+        $document = $this->completedDocuments(1)[0];
+        TamperMatrix::apply('edit_log_remarks', $this->pdo(), $document['id']);
+        $results = $this->audit();
+        $results['mismatched_ids'] = [];
+
+        $this->assertContains('log_entry', TamperDetection::channels($results, $document['id'], $document['tracking_code']));
+    }
+
+    // Two keys activated at the same time: the newer row is the valid one, as in DigitalSignatureService::publicKeyAt()
+    public function test_a_planted_key_that_ties_with_the_genuine_one_flags_its_signers_documents(): void
+    {
+        $documents = $this->completedDocuments(2);
+        $keyMark = $this->lastKeyHistoryId();
+        $plantedKey = $this->plantKey('cash.unit', '2000-01-01 00:00:00', null);
+
+        $this->assertSame($plantedKey, DigitalSignatureService::publicKeyAt($this->fx['users']['cash.unit'], date('Y-m-d H:i:s')));
+        $this->assertSame(array_column($documents, 'id'), TamperDetection::expectedFlagged($documents[0]['id'], $keyMark));
+    }
+
+    // A planted key that ended before the entries were signed is not the valid key of any of them
+    public function test_a_planted_key_that_ended_earlier_flags_no_other_document(): void
+    {
+        $documents = $this->completedDocuments(2);
+        $keyMark = $this->lastKeyHistoryId();
+        $plantedKey = $this->plantKey('cash.unit', '2001-01-01 00:00:00', '2002-01-01 00:00:00');
+
+        $this->assertNotSame($plantedKey, DigitalSignatureService::publicKeyAt($this->fx['users']['cash.unit'], date('Y-m-d H:i:s')));
+        $this->assertSame([$documents[0]['id']], TamperDetection::expectedFlagged($documents[0]['id'], $keyMark));
     }
 
     // A recomputation that finds another count than the audit reported is never trusted
@@ -218,6 +252,19 @@ class TamperDetectionTest extends TestCase
     private function audit(): array
     {
         return IntegrityAudit::run($this->fx['users']['admin']);
+    }
+
+    // Add a new public key to a user's history for a period, and return it
+    private function plantKey(string $username, string $activatedAt, ?string $deactivatedAt): string
+    {
+        $publicKey = base64_encode(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()));
+        Database::getInstance()->query(
+            'INSERT INTO user_public_key_histories (user_id, public_key, activated_at, deactivated_at, created_at, updated_at) VALUES (:u, :k, :a, :d, NOW(), NOW())',
+            [':u' => $this->fx['users'][$username], ':k' => $publicKey, ':a' => $activatedAt, ':d' => $deactivatedAt]
+        );
+        DigitalSignatureService::clearKeyCache();
+
+        return $publicKey;
     }
 
     // Highest key history id, taken before a tactic plants keys

@@ -79,7 +79,7 @@ final class TamperDetection
 
         // A surviving log entry of this document fails its chain hash or signature
         $logIds = array_map('intval', Database::getInstance()->query('SELECT id FROM document_logs WHERE document_id = :id', [':id' => $documentId])->fetchAll(\PDO::FETCH_COLUMN));
-        if (array_intersect($logIds, array_map('intval', $results['mismatched_ids']))) {
+        if (array_intersect($logIds, self::failingEntryIds($results))) {
             $channels[] = 'log_entry';
         }
 
