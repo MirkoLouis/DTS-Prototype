@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## 2026-12-18
 
+**Version:** 2.7.25 (development server only)
+
+### Changed
+- **`composer run dev` confirms a worker restart.** After "Queue worker is not running; restarting it", the terminal prints "Queue worker restarted successfully (PID n)" once the next check, about 5 seconds later, finds the worker still running. A worker that exits again, for example because MySQL is down, gets the warning again instead.
+
+## 2026-12-18
+
 **Version:** 2.7.25
 
 ### Added

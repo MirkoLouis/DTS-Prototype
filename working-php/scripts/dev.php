@@ -95,10 +95,14 @@ try {
         $tail = proc_open(['tail', '-f', '/var/log/nginx/dts_access.log'], [['pipe', 'r'], STDOUT, STDERR], $tailPipes);
 
         // Watchdog: relaunch the worker within ~5 s whenever it is no longer running
+        // A restart is confirmed on the next check, not at once: a worker that cannot reach the database exits right after starting
+        $wasDown = false;
         while (true) {
             sleep(5);
-            if (workerPids($consolePath) === []) {
-                echo "⚠️  Queue worker is not running; restarting it (see storage/logs/worker.log)...\n";
+            $pids = workerPids($consolePath);
+            echo workerStatusLine($pids, $wasDown) ?? '';
+            $wasDown = $pids === [];
+            if ($wasDown) {
                 startWorker($consolePath, $logFile);
             }
         }
