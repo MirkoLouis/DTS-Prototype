@@ -111,9 +111,9 @@ class UserDeactivationTest extends TestCase
         $cash = $this->fx['users']['cash.unit'];
         (new UserService())->deactivate($cash, $this->fx['users']['admin']);
 
-        $body = $this->admin()->get('/users')['body'];
+        $body = $this->admin()->get('/users?status=deactivated')['body'];
 
-        $this->assertStringContainsString('Deactivated', $body);
+        $this->assertStringContainsString('uppercase">Deactivated</span>', $body);
         $this->assertStringContainsString("action=\"/users/{$cash}/reactivate\"", $body);
         $this->assertStringNotContainsString("action=\"/users/{$cash}/delete\"", $body);
     }
@@ -128,5 +128,34 @@ class UserDeactivationTest extends TestCase
 
         $this->assertSame(302, $response['status']);
         $this->assertNull($this->deactivatedAt($cash));
+    }
+
+    // After deactivating, the message says where the account went, because the default list no longer shows it
+    public function test_deactivation_message_names_the_status_filter(): void
+    {
+        $client = $this->admin();
+
+        $client->post("/users/{$this->fx['users']['cash.unit']}/delete", []);
+        $body = $client->get('/users')['body'];
+
+        $this->assertStringContainsString('Deactivated status filter', $body);
+        $this->assertStringNotContainsString('cash.unit', $body);
+    }
+
+    // A username held by a deactivated account is refused with a message saying so, on create and on edit
+    public function test_username_of_a_deactivated_account_is_refused_with_the_reason(): void
+    {
+        $departmentId = (int) Database::getInstance()->query("SELECT id FROM departments WHERE name = 'Cash Unit'")->fetch()['id'];
+        (new UserService())->deactivate($this->fx['users']['cash.unit'], $this->fx['users']['admin']);
+        $client = $this->admin();
+        $account = ['name' => 'New Cashier', 'email' => 'cash.unit', 'role' => 'staff', 'department_id' => $departmentId];
+
+        foreach (['/users', "/users/{$this->fx['users']['personnel.unit']}/update"] as $path) {
+            $response = $client->post($path, $account);
+            $this->assertSame(302, $response['status'], $path);
+            $this->assertStringContainsString('already in use by a deactivated account', $client->get($response['headers']['location'])['body'], $path);
+        }
+        $accounts = Database::getInstance()->query("SELECT COUNT(*) c FROM users WHERE email = 'cash.unit'")->fetch()['c'];
+        $this->assertSame(1, (int) $accounts);
     }
 }

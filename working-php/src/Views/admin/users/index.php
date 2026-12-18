@@ -25,7 +25,7 @@
         <div class="bg-white dark:bg-gray-800 overflow-hidden shadow-sm sm:rounded-lg" id="users-section">
             <div class="p-6 text-gray-900 dark:text-gray-100">
                 <div class="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center mb-6">
-                    <h2 class="text-2xl font-bold">All User Accounts</h2>
+                    <h2 class="text-2xl font-bold">User Accounts</h2>
                     <a href="/users/create" class="inline-flex items-center px-4 py-2 bg-accent-1 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-accent-1-hover active:bg-accent-1-active focus:outline-none focus:border-accent-1-border-active focus:ring focus:ring-accent-1-light disabled:opacity-25 transition">
                         Create User
                     </a>
@@ -42,6 +42,16 @@
                                 'admin' => 'Admin',
                                 'officer' => 'Officer',
                                 'staff' => 'Staff'
+                            ]
+                        ],
+                        'status' => [
+                            'type' => 'select',
+                            'label' => 'Status',
+                            'default' => 'active',
+                            'options' => [
+                                'active' => 'Active',
+                                'deactivated' => 'Deactivated',
+                                'all' => 'All Statuses'
                             ]
                         ]
                     ];
