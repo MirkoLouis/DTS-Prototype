@@ -35,18 +35,18 @@ final class Tamper
         $pdo->prepare("UPDATE documents SET guest_info = JSON_SET(guest_info, '$.email', 'attacker@example.com') WHERE id = ?")->execute([$documentId]);
     }
 
-    // Remove the Personnel Unit step from the finalized route, as if it had never been required
+    // Remove the second step from the finalized route, as if it had never been required
     public static function editFinalizedRouteSkipDepartment(PDO $pdo, int $documentId): void
     {
         $route = json_decode((string) self::document($pdo, $documentId)['finalized_route'], true) ?: [];
-
-        // Keep every step except the skipped department
-        $kept = array_values(array_filter($route, fn ($step) => ($step['name'] ?? null) !== 'Personnel Unit'));
-        if (count($kept) === count($route)) {
-            throw new RuntimeException('Fixture route has no Personnel Unit step to skip.');
+        if (count($route) < 2) {
+            throw new RuntimeException('Fixture route has fewer than 2 steps, so there is no second step to skip.');
         }
 
-        $pdo->prepare('UPDATE documents SET finalized_route = ? WHERE id = ?')->execute([json_encode($kept), $documentId]);
+        // Keep the first step and every step after the skipped second one
+        array_splice($route, 1, 1);
+
+        $pdo->prepare('UPDATE documents SET finalized_route = ? WHERE id = ?')->execute([json_encode($route), $documentId]);
     }
 
     // Run the demo script scripts/corrupt.php against the test database, exactly as in the demo

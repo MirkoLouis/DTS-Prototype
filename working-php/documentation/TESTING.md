@@ -59,6 +59,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | Command | What it checks |
 | :--- | :--- |
 | `test:tamper-injection` | Tamper matrix: each privileged-insider tactic against the pre-action check and the integrity audit; untouched chains report 100 %. |
+| `test:tamper-detection` | Shared tamper matrix and detection: 27 tactics, the exact set of documents an audit may flag, recomputation of cut lists. |
 | `test:signature-verification` | Every Ed25519 signature verifies; altering any signed field fails verification; signatures survive a key reset. |
 | `test:user-lifecycle-integrity` | Users who signed log entries or have key history cannot be deleted, even with raw SQL; chains stay at 100 %. |
 | `test:key-cache-invalidation` | Entries signed after a key reset verify within the same long-lived process. |
