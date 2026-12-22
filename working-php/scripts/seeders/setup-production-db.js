@@ -279,6 +279,9 @@ async function setupDatabase() {
             }
         }
 
+        console.log('🔏 Sealing the accounts...');
+        require('child_process').execFileSync('php', [path.join(__dirname, 'finish-seeding.php')], { stdio: 'inherit' });
+
         console.log('✅ Foundational data seeded successfully!');
         console.log('🎉 Production Setup Completed! (Run `node seed.js` separately if you want dummy documents).');
         

@@ -4,6 +4,7 @@ namespace App\Modules\Integrity\Jobs;
 
 use App\Common\Database\Database;
 use App\Common\Security\IntegrityKey;
+use App\Modules\Integrity\AccountSealService;
 use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\UnsealedDocumentClassifier;
 use App\Modules\Integrity\ChainVerificationService;
@@ -314,6 +315,8 @@ class IntegrityCheckJob
                 'unsealed_documents' => $unsealedDocumentsCount,
                 'chain_seals_old_version' => $oldVersionChainSealsCount,
                 'chain_seals_upgraded' => $upgradeState === ChainSealService::UPGRADE_RECORDED,
+                // Accounts and signing keys that fail their seal, by username
+                'account_seals' => AccountSealService::audit(),
                 // The system audit log lives outside the database, so the audit checks it too
                 'audit_log' => \App\Modules\System\SystemAuditService::verify(),
                 // Documents with missing seals by group (null without a key); the bulk-sealable ids go to sealablePath()

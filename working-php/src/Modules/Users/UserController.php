@@ -5,6 +5,7 @@ namespace App\Modules\Users;
 use App\Common\Database\Database;
 use App\Common\Validation\Validator;
 use App\Modules\Auth\CredentialPolicy;
+use App\Modules\Integrity\AccountSealService;
 use App\Modules\System\SystemAuditService;
 
 class UserController
@@ -104,13 +105,22 @@ class UserController
         $sql = "INSERT INTO users (name, email, password, must_change_password, role, department_id, created_at, updated_at)
                 VALUES (:name, :email, :password, 1, :role, :department_id, NOW(), NOW())";
 
-        $db->query($sql, [
-            ':name' => $name,
-            ':email' => $email,
-            ':password' => UserCredentialService::defaultPasswordHash(),
-            ':role' => $role,
-            ':department_id' => $departmentId
-        ]);
+        $connection = $db->getConnection();
+        $connection->beginTransaction();
+        try {
+            $db->query($sql, [
+                ':name' => $name,
+                ':email' => $email,
+                ':password' => UserCredentialService::defaultPasswordHash(),
+                ':role' => $role,
+                ':department_id' => $departmentId
+            ]);
+            AccountSealService::seal((int) $connection->lastInsertId());
+            $connection->commit();
+        } catch (\Throwable $e) {
+            $connection->rollBack();
+            throw $e;
+        }
 
         $_SESSION['success'] = 'User created with the default password "' . CredentialPolicy::DEFAULT_PASSWORD . '". They are reminded to change it when they sign in.';
         header('Location: /users');
@@ -171,13 +181,19 @@ class UserController
         }
 
         // An edit never changes a password; an admin changes their own at /account/password
-        $db->query("UPDATE users SET name = :name, email = :email, role = :role, department_id = :department_id, updated_at = NOW() WHERE id = :id", [
-            ':name' => $name,
-            ':email' => $email,
-            ':role' => $role,
-            ':department_id' => $departmentId,
-            ':id' => $id
-        ]);
+        try {
+            AccountSealService::change((int) $id, fn () => $db->query("UPDATE users SET name = :name, email = :email, role = :role, department_id = :department_id, updated_at = NOW() WHERE id = :id", [
+                ':name' => $name,
+                ':email' => $email,
+                ':role' => $role,
+                ':department_id' => $departmentId,
+                ':id' => $id
+            ]));
+        } catch (\DomainException $e) {
+            $_SESSION['error'] = $e->getMessage();
+            header("Location: /users/{$id}/edit");
+            exit;
+        }
 
         $_SESSION['success'] = 'User updated successfully.';
         header('Location: /users');
@@ -206,9 +222,12 @@ class UserController
      */
     public function reactivate($id)
     {
-        (new UserService())->reactivate((int) $id);
-
-        $_SESSION['success'] = 'User reactivated.';
+        try {
+            (new UserService())->reactivate((int) $id);
+            $_SESSION['success'] = 'User reactivated.';
+        } catch (\DomainException $e) {
+            $_SESSION['error'] = $e->getMessage();
+        }
         header('Location: /users');
         exit;
     }
@@ -248,7 +267,13 @@ class UserController
             exit;
         }
 
-        (new UserCredentialService())->reset($userId, $target);
+        try {
+            (new UserCredentialService())->reset($userId, $target);
+        } catch (\DomainException $e) {
+            $_SESSION['error'] = $e->getMessage();
+            header('Location: /users');
+            exit;
+        }
         SystemAuditService::record('user_credentials_reset', ['target_user_id' => $userId, 'target' => $target, 'user_id' => $adminId]);
 
         $_SESSION['success'] = 'Reset done for ' . $account['name'] . ': ' . self::RESET_SUMMARY[$target] . '.';

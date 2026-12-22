@@ -100,6 +100,7 @@ try {
         
         $now = date('Y-m-d H:i:s');
 
+        $db->getConnection()->beginTransaction();
         $db->query("UPDATE users SET public_key = :pub, private_key = :priv, security_key_set_at = :now WHERE id = :id", [
             'pub' => $pubB64,
             'priv' => $privB64,
@@ -119,6 +120,8 @@ try {
             'now2' => $now,
             'now3' => $now
         ]);
+        \App\Modules\Integrity\AccountSealService::seal((int) $user['id']);
+        $db->getConnection()->commit();
     }
     
     echo "Successfully generated digital signatures for " . count($users) . " users.\n";

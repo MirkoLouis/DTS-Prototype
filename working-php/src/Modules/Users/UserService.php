@@ -3,6 +3,7 @@
 namespace App\Modules\Users;
 
 use App\Common\Database\Database;
+use App\Modules\Integrity\AccountSealService;
 
 /**
  * Account lifecycle rules.
@@ -90,10 +91,10 @@ class UserService
             throw new \DomainException('You cannot deactivate your own account.');
         }
 
-        Database::getInstance()->query(
+        AccountSealService::change($userId, fn () => Database::getInstance()->query(
             'UPDATE users SET deactivated_at = NOW(), updated_at = NOW() WHERE id = :id AND deactivated_at IS NULL',
             [':id' => $userId]
-        );
+        ));
     }
 
     /**
@@ -101,9 +102,9 @@ class UserService
      */
     public function reactivate(int $userId): void
     {
-        Database::getInstance()->query(
+        AccountSealService::change($userId, fn () => Database::getInstance()->query(
             'UPDATE users SET deactivated_at = NULL, updated_at = NOW() WHERE id = :id',
             [':id' => $userId]
-        );
+        ));
     }
 }

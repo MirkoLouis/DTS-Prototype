@@ -169,3 +169,18 @@ DROP TABLE IF EXISTS job_batches;
 DROP TABLE IF EXISTS password_reset_tokens;
 DROP TABLE IF EXISTS sessions;
 DROP TABLE IF EXISTS prediction_keywords;
+
+-- 2026-12-23: account seals. users.account_seal and user_public_key_histories.seal are HMAC-SHA256 values under APP_INTEGRITY_KEY
+-- over the account (role, department, status, credentials) and the key period. Both stay NULL, and nothing is enforced, until
+-- scripts/seal-accounts.php seals the existing accounts (run it once after this migration).
+SET @missing = (SELECT COUNT(*) = 0 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'account_seal');
+SET @sql = IF(@missing, 'ALTER TABLE users ADD COLUMN account_seal CHAR(64) NULL AFTER session_version', 'DO 0');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @missing = (SELECT COUNT(*) = 0 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_public_key_histories' AND COLUMN_NAME = 'seal');
+SET @sql = IF(@missing, 'ALTER TABLE user_public_key_histories ADD COLUMN seal CHAR(64) NULL AFTER deactivated_at', 'DO 0');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;

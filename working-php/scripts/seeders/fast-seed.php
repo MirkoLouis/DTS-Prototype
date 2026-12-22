@@ -783,6 +783,9 @@ $stmt = $conn->prepare("UPDATE user_public_key_histories SET activated_at = '200
 $stmt->execute(['end' => $seedEnd, 'end2' => $seedEnd, 'end3' => $seedEnd]);
 $conn->exec("UPDATE users SET public_key = NULL, private_key = NULL, security_key_set_at = NULL");
 
+// The accounts and keys were just rewritten, so their seals are too
+\App\Modules\Integrity\AccountSealService::sealAll();
+
 $conn->exec('SET FOREIGN_KEY_CHECKS = 1');
 
 echo "\n📈 Backfilling daily departmental metrics...\n";

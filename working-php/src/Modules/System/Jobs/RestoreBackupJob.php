@@ -10,6 +10,7 @@ use App\Common\Database\SqlScriptRunner;
 use App\Common\Security\IntegrityKey;
 use App\Modules\Notifications\NotificationService;
 use App\Modules\System\BackupService;
+use App\Modules\Integrity\AccountSealService;
 use App\Modules\Integrity\ChainSealService;
 use App\Modules\System\SystemAuditService;
 
@@ -101,6 +102,10 @@ class RestoreBackupJob
             : 'php scripts/seal-chains.php';
         // Restored chain seals on the old version (v1) are upgraded here, by the same code as --upgrade-chain-seals
         $seals = $this->upgradeRestoredChainSeals();
+        // Accounts in a backup from before the account seals would otherwise be locked out
+        if (IntegrityKey::isConfigured()) {
+            AccountSealService::sealAll(true);
+        }
         SystemAuditService::record('backup_restored', [
             'file' => $this->fileName,
             'user_id' => $this->userId,
