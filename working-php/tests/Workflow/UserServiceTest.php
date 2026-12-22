@@ -54,8 +54,26 @@ class UserServiceTest extends TestCase
         $service = new UserService();
 
         $service->deactivate($cash, $this->fx['users']['admin']);
-        $service->reactivate($cash);
+        $service->reactivate($cash, $this->fx['users']['admin']);
 
         $this->assertNull($this->deactivatedAt($cash));
+    }
+
+    // A change that cannot be recorded in the system audit log does not happen
+    public function test_a_change_without_an_audit_record_is_undone(): void
+    {
+        $cash = $this->fx['users']['cash.unit'];
+        mkdir(\App\Modules\System\SystemAuditService::path(), 0777, true);
+
+        try {
+            (new UserService())->deactivate($cash, $this->fx['users']['admin']);
+            $this->fail('The account was deactivated without a record.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('cannot open', $e->getMessage());
+        } finally {
+            rmdir(\App\Modules\System\SystemAuditService::path());
+        }
+
+        $this->assertNull(Database::getInstance()->query('SELECT deactivated_at FROM users WHERE id = :id', [':id' => $cash])->fetchColumn());
     }
 }

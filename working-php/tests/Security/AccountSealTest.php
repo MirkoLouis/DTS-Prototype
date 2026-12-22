@@ -56,7 +56,7 @@ class AccountSealTest extends TestCase
         AccountSealService::sealAll();
         $this->assertTrue(AccountSealService::accountIsTrusted($this->account('cash.unit')));
 
-        $changes = ["role = 'admin'", 'department_id = NULL', "password = 'x'", "private_key = 'x'", 'security_key_set_at = NULL', 'account_seal = NULL'];
+        $changes = ["name = 'Someone Else'", "role = 'admin'", 'department_id = NULL', "password = 'x'", "private_key = 'x'", 'security_key_set_at = NULL', 'account_seal = NULL'];
         foreach ($changes as $change) {
             Database::getInstance()->query("UPDATE users SET {$change} WHERE email = 'cash.unit'");
             $this->assertFalse(AccountSealService::accountIsTrusted($this->account('cash.unit')), $change);
@@ -92,8 +92,8 @@ class AccountSealTest extends TestCase
         $cash = $this->fx['users']['cash.unit'];
 
         (new UserService())->deactivate($cash, $this->fx['users']['admin']);
-        (new UserService())->reactivate($cash);
-        (new UserCredentialService())->reset($cash, UserCredentialService::TARGET_BOTH);
+        (new UserService())->reactivate($cash, $this->fx['users']['admin']);
+        (new UserCredentialService())->reset($cash, UserCredentialService::TARGET_BOTH, $this->fx['users']['admin']);
 
         $this->assertSame(['enforced' => true, 'accounts' => [], 'keys' => []], AccountSealService::audit());
     }
@@ -105,7 +105,7 @@ class AccountSealTest extends TestCase
         Database::getInstance()->query("UPDATE users SET role = 'admin' WHERE email = 'cash.unit'");
 
         try {
-            (new UserCredentialService())->reset($this->fx['users']['cash.unit'], UserCredentialService::TARGET_PASSWORD);
+            (new UserCredentialService())->reset($this->fx['users']['cash.unit'], UserCredentialService::TARGET_PASSWORD, $this->fx['users']['admin']);
             $this->fail('The reset was accepted.');
         } catch (\DomainException $e) {
             $this->assertSame(AccountSealService::REFUSAL, $e->getMessage());

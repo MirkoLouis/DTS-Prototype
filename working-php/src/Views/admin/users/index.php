@@ -60,10 +60,10 @@
 
                 <div id="users-table-body">
                     <?php
-                        // Render one confirmed POST action (deactivate / reactivate) with the CSRF token
+                        // Render one POST action (deactivate / reactivate) that asks for a confirmation, then for the admin's Security PIN (not again while it is remembered)
                         $userActionForm = function (string $action, string $message, string $label, string $classes): string {
                             return sprintf(
-                                '<form action="%s" method="POST" class="inline-block ml-2 confirm-action" data-message="%s"><input type="hidden" name="csrf_token" value="%s"><button type="submit" class="%s">%s</button></form>',
+                                '<form action="%s" method="POST" class="inline-block ml-2 confirm-action sign-action" data-message="%s"><input type="hidden" name="csrf_token" value="%s"><input type="hidden" name="pin" class="sign-pin-input"><button type="submit" class="%s">%s</button></form>',
                                 htmlspecialchars($action),
                                 htmlspecialchars($message),
                                 htmlspecialchars($_SESSION['csrf_token'] ?? ''),

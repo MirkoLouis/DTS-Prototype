@@ -23,6 +23,8 @@
     document.addEventListener('submit', (event) => {
         const form = event.target;
         if (!(form instanceof HTMLFormElement) || !form.classList.contains('sign-action')) return;
+        // A form that is also a confirm-action is paused by its confirmation first and comes back once it is approved
+        if (event.defaultPrevented) return;
 
         const pinInput = form.querySelector('.sign-pin-input');
         if (!pinInput || pinInput.value) return;

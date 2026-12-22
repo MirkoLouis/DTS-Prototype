@@ -101,6 +101,8 @@ class UserController
             exit;
         }
 
+        $this->requirePin('ADMIN: Create user|' . $email, '/users/create');
+
         // A new account starts with the default password and the reminder flag; the user chooses their own at /account/password
         $sql = "INSERT INTO users (name, email, password, must_change_password, role, department_id, created_at, updated_at)
                 VALUES (:name, :email, :password, 1, :role, :department_id, NOW(), NOW())";
@@ -115,7 +117,15 @@ class UserController
                 ':role' => $role,
                 ':department_id' => $departmentId
             ]);
-            AccountSealService::seal((int) $connection->lastInsertId());
+            $userId = (int) $connection->lastInsertId();
+            AccountSealService::seal($userId);
+            SystemAuditService::recordOrFail('user_created', [
+                'target_user_id' => $userId,
+                'user_id' => (int) $_SESSION['user_id'],
+                'username' => $email,
+                'role' => $role,
+                'department_id' => $departmentId,
+            ]);
             $connection->commit();
         } catch (\Throwable $e) {
             $connection->rollBack();
@@ -180,15 +190,31 @@ class UserController
             exit;
         }
 
+        $this->requirePin("ADMIN: Update user|{$id}", "/users/{$id}/edit");
+
         // An edit never changes a password; an admin changes their own at /account/password
+        $after = ['name' => $name, 'email' => $email, 'role' => $role, 'department_id' => $departmentId];
         try {
-            AccountSealService::change((int) $id, fn () => $db->query("UPDATE users SET name = :name, email = :email, role = :role, department_id = :department_id, updated_at = NOW() WHERE id = :id", [
-                ':name' => $name,
-                ':email' => $email,
-                ':role' => $role,
-                ':department_id' => $departmentId,
-                ':id' => $id
-            ]));
+            AccountSealService::change((int) $id, function () use ($db, $id, $name, $email, $role, $departmentId, $after) {
+                $before = $db->query("SELECT name, email, role, department_id FROM users WHERE id = :id", [':id' => $id])->fetch();
+                $db->query("UPDATE users SET name = :name, email = :email, role = :role, department_id = :department_id, updated_at = NOW() WHERE id = :id", [
+                    ':name' => $name,
+                    ':email' => $email,
+                    ':role' => $role,
+                    ':department_id' => $departmentId,
+                    ':id' => $id
+                ]);
+                // The record holds only what changed, as [before, after]
+                $changes = [];
+                foreach ($before ?: [] as $field => $value) {
+                    if ((string) $value !== (string) $after[$field]) {
+                        $changes[$field] = [$value, $after[$field]];
+                    }
+                }
+                if ($changes !== []) {
+                    SystemAuditService::recordOrFail('user_updated', ['target_user_id' => (int) $id, 'user_id' => (int) $_SESSION['user_id'], 'changes' => $changes]);
+                }
+            });
         } catch (\DomainException $e) {
             $_SESSION['error'] = $e->getMessage();
             header("Location: /users/{$id}/edit");
@@ -205,6 +231,8 @@ class UserController
      */
     public function destroy($id)
     {
+        $this->requirePin("ADMIN: Deactivate user|{$id}", '/users');
+
         // The service refuses self-deactivation; surface its message as a flash error
         try {
             (new UserService())->deactivate((int) $id, (int) $_SESSION['user_id']);
@@ -222,8 +250,10 @@ class UserController
      */
     public function reactivate($id)
     {
+        $this->requirePin("ADMIN: Reactivate user|{$id}", '/users');
+
         try {
-            (new UserService())->reactivate((int) $id);
+            (new UserService())->reactivate((int) $id, (int) $_SESSION['user_id']);
             $_SESSION['success'] = 'User reactivated.';
         } catch (\DomainException $e) {
             $_SESSION['error'] = $e->getMessage();
@@ -258,27 +288,33 @@ class UserController
         }
 
         // The admin's own Security PIN, checked like any signed action (wrong PINs count toward the lockout)
-        $submittedPin = is_string($_POST['pin'] ?? null) ? $_POST['pin'] : '';
-        $adminId = (int) $_SESSION['user_id'];
-        $refusal = PinConfirmationService::refusal($adminId, $submittedPin, "ADMIN: Reset credentials|{$userId}|{$target}");
-        if ($refusal !== null) {
-            $_SESSION['error'] = $refusal;
-            header('Location: /users');
-            exit;
-        }
+        $this->requirePin("ADMIN: Reset credentials|{$userId}|{$target}", '/users');
 
         try {
-            (new UserCredentialService())->reset($userId, $target);
+            (new UserCredentialService())->reset($userId, $target, (int) $_SESSION['user_id']);
         } catch (\DomainException $e) {
             $_SESSION['error'] = $e->getMessage();
             header('Location: /users');
             exit;
         }
-        SystemAuditService::record('user_credentials_reset', ['target_user_id' => $userId, 'target' => $target, 'user_id' => $adminId]);
 
         $_SESSION['success'] = 'Reset done for ' . $account['name'] . ': ' . self::RESET_SUMMARY[$target] . '.';
         header('Location: /users');
         exit;
+    }
+
+    /**
+     * Go back with an error unless the signed-in admin entered their own Security PIN.
+     */
+    private function requirePin(string $action, string $returnTo): void
+    {
+        $submittedPin = is_string($_POST['pin'] ?? null) ? $_POST['pin'] : '';
+        $refusal = PinConfirmationService::refusal((int) $_SESSION['user_id'], $submittedPin, $action);
+        if ($refusal !== null) {
+            $_SESSION['error'] = $refusal;
+            header("Location: {$returnTo}");
+            exit;
+        }
     }
 
     // What each reset target did, for the confirmation message

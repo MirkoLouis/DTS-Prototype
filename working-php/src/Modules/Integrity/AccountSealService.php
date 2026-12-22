@@ -26,7 +26,7 @@ class AccountSealService
     private const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 
     // The columns each seal covers, in order (NULL stays null)
-    private const ACCOUNT_FIELDS = ['id', 'email', 'role', 'department_id', 'deactivated_at', 'password', 'public_key', 'private_key', 'security_key_set_at'];
+    private const ACCOUNT_FIELDS = ['id', 'name', 'email', 'role', 'department_id', 'deactivated_at', 'password', 'public_key', 'private_key', 'security_key_set_at'];
     private const KEY_FIELDS = ['id', 'user_id', 'public_key', 'activated_at', 'deactivated_at'];
 
     /**
