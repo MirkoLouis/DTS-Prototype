@@ -485,16 +485,17 @@ class DocumentWorkflowService
                 ]);
                 throw new Exception("The document's content was changed. Use Auto-resolve to restore it from the last verified entry.");
             }
-            $fields = $this->workflowFieldsFromEntry($verifiedLog['action'], $snapshot);
+            $fields = $this->workflowFieldsFromEntry($verifiedLog, $snapshot);
             $previousStatus = $fields['status'];
 
-            // Restore status, step, holder, decline reason and released-by from the verified entry (the fields the chain seal covers)
-            $stmt = $db->query("UPDATE documents SET status = :status, current_step = :step, current_department_id = :dept, decline_reason = :reason, released_by_user_id = :released_by, updated_at = NOW(), version = version + 1 WHERE id = :id AND version = :version", [
+            // Restore status, step, holder, decline reason, released-by and release date from the verified entry (the fields the chain seal covers)
+            $stmt = $db->query("UPDATE documents SET status = :status, current_step = :step, current_department_id = :dept, decline_reason = :reason, released_by_user_id = :released_by, released_at = :released_at, updated_at = NOW(), version = version + 1 WHERE id = :id AND version = :version", [
                 ':status' => $fields['status'],
                 ':step' => $fields['current_step'],
                 ':dept' => $fields['current_department_id'],
                 ':reason' => $fields['decline_reason'],
                 ':released_by' => $fields['released_by_user_id'],
+                ':released_at' => $fields['released_at'],
                 ':id' => $document['id'],
                 ':version' => $document['version']
             ]);
@@ -518,7 +519,7 @@ class DocumentWorkflowService
 
             // Find the newest real workflow entry with a valid seal whose snapshot, state hash, block hash and signature verify
             ['log' => $verifiedLog, 'snapshot' => $snapshot] = $this->verifiedRestorePoint($document);
-            $fields = $this->workflowFieldsFromEntry($verifiedLog['action'], $snapshot);
+            $fields = $this->workflowFieldsFromEntry($verifiedLog, $snapshot);
             $previousStatus = $fields['status'];
 
             // Overwrite the tampered row with the safe snapshot data, incrementing version to lock the recovery
@@ -534,6 +535,7 @@ class DocumentWorkflowService
                 current_department_id = :dept,
                 decline_reason = :reason,
                 released_by_user_id = :released_by,
+                released_at = :released_at,
                 updated_at = NOW(),
                 version = version + 1
                 WHERE id = :id AND version = :version", [
@@ -541,6 +543,7 @@ class DocumentWorkflowService
                 ':dept' => $fields['current_department_id'],
                 ':reason' => $fields['decline_reason'],
                 ':released_by' => $fields['released_by_user_id'],
+                ':released_at' => $fields['released_at'],
                 ':title' => $snapshot['title'] ?? null,
                 ':guest_info' => empty($snapshot['guest_info']) ? null : (is_array($snapshot['guest_info']) ? json_encode($snapshot['guest_info']) : $snapshot['guest_info']),
                 ':district' => $snapshot['district'] ?? null,
@@ -633,15 +636,19 @@ class DocumentWorkflowService
      * The sealed workflow fields a verified entry leaves behind: status from its action, the rest from its snapshot.
      *
      * A snapshot written at submission has no step or holder yet: step 0 and no holder, as the document was inserted.
+     * A release entry without a release date in its snapshot (imported data) was signed at the release, so its own time is used.
      */
-    private function workflowFieldsFromEntry(string $action, array $snapshot): array
+    private function workflowFieldsFromEntry(array $log, array $snapshot): array
     {
+        $status = self::statusForAction($log['action']);
+
         return [
-            'status' => self::statusForAction($action),
+            'status' => $status,
             'current_step' => (int) ($snapshot['current_step'] ?? 0),
             'current_department_id' => isset($snapshot['current_department_id']) ? (int) $snapshot['current_department_id'] : null,
             'decline_reason' => isset($snapshot['decline_reason']) ? (string) $snapshot['decline_reason'] : null,
             'released_by_user_id' => isset($snapshot['released_by_user_id']) ? (int) $snapshot['released_by_user_id'] : null,
+            'released_at' => $status === 'completed' ? ($snapshot['released_at'] ?? $log['created_at']) : null,
         ];
     }
 

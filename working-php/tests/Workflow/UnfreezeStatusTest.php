@@ -216,4 +216,70 @@ class UnfreezeStatusTest extends TestCase
         $this->assertAutoResolveRefused($victim['id'], $victim['tracking_code']);
         $this->assertSame('Tampered', $this->doc($victim['id'])['title']);
     }
+
+    // Move the release date of a released document with SQL and return the real one
+    private function forgeReleaseDate(int $id): string
+    {
+        $real = $this->doc($id)['released_at'];
+        Database::getInstance()->query("UPDATE documents SET released_at = released_at - INTERVAL 10 DAY WHERE id = :id", [':id' => $id]);
+        $this->assertNotSame($real, $this->doc($id)['released_at']);
+
+        return $real;
+    }
+
+    // Auto-resolve puts the signed release date back instead of sealing a forged one
+    public function test_autoresolve_restores_the_release_date(): void
+    {
+        $s = Fixtures::submit();
+        Fixtures::advanceTo($s['id'], 'completed');
+        $real = $this->forgeReleaseDate($s['id']);
+
+        (new DocumentWorkflowService())->autoResolveDocument($s['tracking_code'], $this->admin(), TestDatabase::PIN);
+
+        $this->assertSame($real, $this->doc($s['id'])['released_at']);
+        $this->assertTrue(PreActionIntegrityService::passes($this->doc($s['id'])));
+    }
+
+    // So does freezing and unfreezing
+    public function test_unfreeze_restores_the_release_date(): void
+    {
+        $s = Fixtures::submit();
+        Fixtures::advanceTo($s['id'], 'completed');
+        $real = $this->forgeReleaseDate($s['id']);
+
+        $this->cycle($s['tracking_code']);
+
+        $this->assertSame($real, $this->doc($s['id'])['released_at']);
+    }
+
+    // A release date written into a document that was never released is removed
+    public function test_autoresolve_removes_a_release_date_that_never_happened(): void
+    {
+        $s = Fixtures::submit();
+        Fixtures::advanceTo($s['id'], 'processing');
+        Database::getInstance()->query('UPDATE documents SET released_at = NOW() WHERE id = :id', [':id' => $s['id']]);
+
+        (new DocumentWorkflowService())->autoResolveDocument($s['tracking_code'], $this->admin(), TestDatabase::PIN);
+
+        $this->assertNull($this->doc($s['id'])['released_at']);
+    }
+
+    // Two requests that both read the row before it was frozen write one freeze entry, so the chain does not fork
+    public function test_simultaneous_automatic_freezes_write_one_entry(): void
+    {
+        $s = Fixtures::submit();
+        Database::getInstance()->query("UPDATE documents SET title = 'Tampered' WHERE id = :id", [':id' => $s['id']]);
+        $readByBoth = $this->doc($s['id']);
+        $before = $this->logCount($s['id']);
+
+        $connection = Database::getInstance()->getConnection();
+        foreach ([1, 2] as $request) {
+            $connection->beginTransaction();
+            PreActionIntegrityService::freezeTampered($readByBoth, "Request {$request}");
+            $connection->commit();
+        }
+
+        $this->assertSame($before + 1, $this->logCount($s['id']));
+        $this->assertSame('frozen', $this->doc($s['id'])['status']);
+    }
 }

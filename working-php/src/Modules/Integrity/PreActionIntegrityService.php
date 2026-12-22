@@ -94,10 +94,15 @@ class PreActionIntegrityService
 
         $db = Database::getInstance();
 
-        // Freeze and bump the version so any in-flight transaction holding the old version aborts
-        $db->query("UPDATE documents SET status = 'frozen', updated_at = NOW(), version = version + 1 WHERE id = :id", [
-            ':id' => $document['id']
+        // Freeze and bump the version so any in-flight transaction holding the old version aborts.
+        // A request that waited here for another one's freeze changes no row and stops, so the chain gets one freeze entry
+        $frozen = $db->query("UPDATE documents SET status = 'frozen', updated_at = NOW(), version = version + 1 WHERE id = :id AND version = :version AND status <> 'frozen'", [
+            ':id' => $document['id'],
+            ':version' => $document['version']
         ]);
+        if ($frozen->rowCount() === 0) {
+            return;
+        }
 
         // Retrieve the last known good state hash to embed in the freeze log, ensuring the anomaly remains flagged
         $stmt = $db->query(
