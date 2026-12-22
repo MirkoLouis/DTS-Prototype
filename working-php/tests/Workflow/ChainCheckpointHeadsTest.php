@@ -2,6 +2,11 @@
 
 namespace Tests\Workflow;
 
+use App\Modules\System\SystemAuditService;
+use App\Modules\Integrity\HashChainService;
+use App\Modules\Integrity\ChainSealService;
+use App\Modules\Integrity\ChainHeadJournal;
+use App\Common\Database\Database;
 use App\Modules\Integrity\Jobs\ChainCheckpointJob;
 use Tests\Support\Fixtures;
 use Tests\TestCase;
@@ -57,5 +62,133 @@ class ChainCheckpointHeadsTest extends TestCase
         file_put_contents($path, json_encode($checkpoint));
 
         $this->assertNull((new ChainCheckpointJob())->latestIntactHeads());
+    }
+
+    /**
+     * Put a document back to an earlier state with SQL: its old row, with the seal that was valid then, and none of the later entries.
+     */
+    private function rollBack(array $oldRow): void
+    {
+        $db = Database::getInstance();
+        $db->query('DELETE FROM document_logs WHERE document_id = :id AND id > :last', [':id' => $oldRow['id'], ':last' => $oldRow['last_log']]);
+        $db->query(
+            'UPDATE documents SET status = :s, current_step = :st, current_department_id = :d, finalized_route = :r, version = :v, chain_seal = :c WHERE id = :id',
+            [':s' => $oldRow['status'], ':st' => $oldRow['current_step'], ':d' => $oldRow['current_department_id'], ':r' => $oldRow['finalized_route'], ':v' => $oldRow['version'], ':c' => $oldRow['chain_seal'], ':id' => $oldRow['id']]
+        );
+    }
+
+    /**
+     * A document's row with the id of its newest entry.
+     */
+    private function row(int $id): array
+    {
+        return Database::getInstance()->query('SELECT d.*, (SELECT MAX(l.id) FROM document_logs l WHERE l.document_id = d.id) AS last_log FROM documents d WHERE d.id = :id', [':id' => $id])->fetch();
+    }
+
+    /**
+     * A rollback of entries no checkpoint has seen is found through the journal, although every seal verifies.
+     */
+    public function test_a_rollback_between_checkpoints_is_reported(): void
+    {
+        $document = Fixtures::submit();
+        (new ChainCheckpointJob())->create();
+        $old = $this->row($document['id']);
+        Fixtures::advanceTo($document['id'], 'processing');
+        $this->assertSame(0, (new ChainCheckpointJob())->verifyLatest()['missing_heads']);
+
+        $this->rollBack($old);
+
+        $this->assertTrue(ChainSealService::documentSealIsValid($this->row($document['id'])));
+        $this->assertSame([$document['id']], (new ChainCheckpointJob())->verifyLatest()['missing_document_ids']);
+    }
+
+    /**
+     * A missing head stays reported after later checkpoints and is recorded in the system audit log.
+     */
+    public function test_a_missing_head_survives_the_next_checkpoints(): void
+    {
+        $document = Fixtures::submit();
+        $other = Fixtures::submit();
+        (new ChainCheckpointJob())->create();
+        Database::getInstance()->query('DELETE FROM document_logs WHERE document_id = :id', [':id' => $document['id']]);
+        Database::getInstance()->query('DELETE FROM documents WHERE id = :id', [':id' => $document['id']]);
+
+        foreach ([1, 2] as $day) {
+            sleep(1);
+            (new ChainCheckpointJob())->create();
+            $this->assertSame([$document['id']], (new ChainCheckpointJob())->verifyLatest()['missing_document_ids'], "checkpoint {$day}");
+        }
+        $this->assertTrue(SystemAuditService::lookup(ChainCheckpointJob::MISSING_EVENT, ['documents' => 1])['found']);
+
+        // Until an administrator accepts it
+        sleep(1);
+        (new ChainCheckpointJob())->create(true);
+        $this->assertSame(0, (new ChainCheckpointJob())->verifyLatest()['missing_heads']);
+        $this->assertArrayHasKey((string) $other['id'], (new ChainCheckpointJob())->latestIntactHeads()['heads']);
+    }
+
+    /**
+     * A checkpoint empties the journal and covers what it held.
+     */
+    public function test_a_checkpoint_replaces_the_journal(): void
+    {
+        $document = Fixtures::submit();
+        $this->assertCount(1, ChainHeadJournal::read()['entries']);
+
+        (new ChainCheckpointJob())->create();
+
+        $this->assertSame([], ChainHeadJournal::read()['entries']);
+        $this->assertArrayHasKey((string) $document['id'], (new ChainCheckpointJob())->latestIntactHeads()['heads']);
+    }
+
+    /**
+     * An entry whose transaction was rolled back never reaches the journal.
+     */
+    public function test_a_rolled_back_entry_is_not_journaled(): void
+    {
+        $document = Fixtures::submit();
+        $connection = Database::getInstance()->getConnection();
+        $connection->beginTransaction();
+        HashChainService::createLog($document['id'], null, 'Submitted', 'rolled back', $this->row($document['id']));
+        $connection->rollBack();
+
+        ChainHeadJournal::flush();
+
+        $this->assertCount(1, ChainHeadJournal::read()['entries']);
+    }
+
+    /**
+     * Heads that disappeared through a restore are not carried into the next checkpoint.
+     */
+    public function test_a_restore_explains_missing_heads(): void
+    {
+        $document = Fixtures::submit();
+        (new ChainCheckpointJob())->create();
+        Database::getInstance()->query('DELETE FROM document_logs WHERE document_id = :id', [':id' => $document['id']]);
+        SystemAuditService::record('backup_restored', ['file' => 'example.zip']);
+
+        sleep(1);
+        (new ChainCheckpointJob())->create();
+
+        $this->assertSame(0, (new ChainCheckpointJob())->verifyLatest()['missing_heads']);
+    }
+
+    /**
+     * When the newest checkpoint was altered, the one before it is used and the alteration is recorded.
+     */
+    public function test_an_altered_checkpoint_does_not_hide_a_deletion(): void
+    {
+        $document = Fixtures::submit();
+        (new ChainCheckpointJob())->create();
+        sleep(1);
+        $newest = (new ChainCheckpointJob())->create();
+        file_put_contents($newest, '{}');
+        Database::getInstance()->query('DELETE FROM document_logs WHERE document_id = :id', [':id' => $document['id']]);
+
+        sleep(1);
+        (new ChainCheckpointJob())->create();
+
+        $this->assertSame([$document['id']], (new ChainCheckpointJob())->verifyLatest()['missing_document_ids']);
+        $this->assertTrue(SystemAuditService::lookup(ChainCheckpointJob::ALTERED_EVENT, ['file' => basename($newest)])['found']);
     }
 }

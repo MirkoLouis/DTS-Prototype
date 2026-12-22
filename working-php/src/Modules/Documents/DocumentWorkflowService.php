@@ -8,6 +8,7 @@ use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\ChainVerificationService;
 use App\Modules\Integrity\DocumentNotSealedException;
 use App\Modules\System\SystemAuditService;
+use App\Modules\Integrity\ChainHeadJournal;
 use App\Modules\Integrity\HashChainService;
 use App\Modules\Integrity\PreActionIntegrityService;
 use App\Modules\Routing\HeuristicRoutingService;
@@ -52,6 +53,7 @@ class DocumentWorkflowService
                 if (!$this->policy->$policyMethod($user, $document)) {
                     // Commit early here: if the policy failed due to tampering, the pre-action integrity check might have logged an automatic freezing event
                     $conn->commit();
+                    ChainHeadJournal::flush();
                     throw new Exception("Action Denied: Document failed integrity check or you lack permissions.");
                 }
             }
@@ -61,6 +63,7 @@ class DocumentWorkflowService
             
             // 4. Commit successful state transition
             $conn->commit();
+            ChainHeadJournal::flush();
             return $result;
             
         } catch (\Throwable $e) {
@@ -153,6 +156,7 @@ class DocumentWorkflowService
                 HashChainService::createLog($documentId, null, 'Submitted', 'Document submitted by guest via the public portal.', $documentData);
 
                 $conn->commit();
+                ChainHeadJournal::flush();
                 return ['tracking_code' => $trackingCode, 'document_id' => $documentId];
                 
             } catch (\PDOException $e) {

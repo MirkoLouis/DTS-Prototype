@@ -3,6 +3,7 @@
 namespace App\Modules\Documents\Jobs;
 
 use App\Common\Database\Database;
+use App\Modules\Integrity\ChainHeadJournal;
 use App\Modules\Integrity\DocumentNotSealedException;
 use App\Modules\Integrity\HashChainService;
 use App\Modules\Integrity\PreActionIntegrityService;
@@ -56,6 +57,7 @@ class CleanupStalePendingDocumentsJob
                 if (!$passes) {
                     PreActionIntegrityService::freezeTampered($liveDocument, 'Stale Document Cleanup Verification');
                     $conn->commit();
+                    ChainHeadJournal::flush();
                     continue;
                 }
 
@@ -96,6 +98,7 @@ class CleanupStalePendingDocumentsJob
                 );
 
                 $conn->commit();
+                ChainHeadJournal::flush();
                 $processedCount++;
 
             } catch (Throwable $e) {

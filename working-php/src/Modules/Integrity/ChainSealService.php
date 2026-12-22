@@ -5,6 +5,7 @@ namespace App\Modules\Integrity;
 use App\Common\Config\Config;
 use App\Common\Database\Database;
 use App\Common\Security\IntegrityKey;
+use App\Modules\Integrity\Jobs\ChainCheckpointJob;
 use App\Modules\System\SystemAuditService;
 
 /**
@@ -529,6 +530,9 @@ class ChainSealService
                 "Sealing the seeded data left {$unsealedEntries} entries and {$unsealedDocuments} documents without a seal."
             );
         }
+
+        // The heads of the documents that were replaced are not reported as deleted
+        SystemAuditService::record(ChainCheckpointJob::SEEDED_EVENT, ['database' => (string) Config::get('database', 'dbname', '')]);
 
         return $stats;
     }

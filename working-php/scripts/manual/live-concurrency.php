@@ -157,11 +157,12 @@ $cleanup = function () use (&$cleanupDone, &$results, &$runError, &$metrics, $pd
             . "  DELETE FROM documents WHERE id > {$maxIdBefore} AND title LIKE '{$prefix}%';\n");
     }
 
-    // A checkpoint written during the run records heads of documents that no longer exist
+    // The chain-head journal, and a checkpoint written during the run, still hold the heads of the deleted documents
+    fwrite(STDERR, "The next integrity audit reports the deleted run documents' chain heads as missing. Check that it lists no others,\n"
+        . "then accept them: php scripts/create-checkpoint.php --accept-missing\n");
     $checkpoints = LiveRunCleanup::checkpointsWrittenSince(BASE_PATH . '/storage/checkpoints', $runStart);
     if ($checkpoints !== []) {
-        fwrite(STDERR, "WARNING: these checkpoints were written after the run started and may list the deleted run documents' chain heads;\n"
-            . "the next integrity audit will report those heads as missing:\n  " . implode("\n  ", $checkpoints) . "\n");
+        fwrite(STDERR, "Checkpoints written after the run started:\n  " . implode("\n  ", $checkpoints) . "\n");
     }
 
     // Evidence row, written even when the run or verification failed; a write error must not lose the summary or exit code
