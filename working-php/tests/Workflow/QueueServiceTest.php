@@ -2,6 +2,8 @@
 
 namespace Tests\Workflow;
 
+use Tests\Support\SleepJob;
+use App\Modules\Integrity\Jobs\SealUnsealedJob;
 use App\Common\Database\Database;
 use App\Modules\System\QueueService;
 use Tests\TestCase;
@@ -163,11 +165,13 @@ class QueueServiceTest extends TestCase
     {
         $queue = new QueueService();
 
-        $id = $queue->dispatch(QueueService::class, ['check-1', 7]);
+        $id = $queue->dispatch(SleepJob::class, [3, false]);
 
         $job = Database::getInstance()->query('SELECT * FROM jobs WHERE id = :id', [':id' => $id])->fetch();
         $this->assertSame('default', $job['queue']);
-        $this->assertSame(['class' => QueueService::class, 'data' => ['check-1', 7]], json_decode($job['payload'], true));
+        $payload = json_decode($job['payload'], true);
+        $this->assertSame([SleepJob::class, [3, false]], [$payload['class'], $payload['data']]);
+        $this->assertInstanceOf(SleepJob::class, $queue->openJob($job));
         $this->assertNull($job['reserved_at']);
         $this->assertSame(0, (int) $job['attempts']);
         $this->assertSame($id, (int) $queue->nextPending()['id']);
@@ -178,5 +182,60 @@ class QueueServiceTest extends TestCase
     {
         $this->expectException(\InvalidArgumentException::class);
         (new QueueService())->dispatch('App\\NoSuchJob');
+    }
+
+    // A class of the application that is not a job is refused too
+    public function test_dispatch_refuses_a_class_that_is_not_a_job(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        (new QueueService())->dispatch(QueueService::class);
+    }
+
+    // The message openJob() refuses a payload with
+    private function refusal(array $payload): string
+    {
+        try {
+            (new QueueService())->openJob(['payload' => json_encode($payload)]);
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+        $this->fail('The job was accepted.');
+    }
+
+    // The payload of a job queued by the application
+    private function queuedPayload(): array
+    {
+        $id = (new QueueService())->dispatch(SleepJob::class, [0]);
+
+        return json_decode(Database::getInstance()->query('SELECT payload FROM jobs WHERE id = :id', [':id' => $id])->fetchColumn(), true);
+    }
+
+    // A row written straight into the jobs table, or a queued job whose class or arguments were edited, never runs
+    public function test_an_unsigned_or_edited_job_is_refused(): void
+    {
+        $payload = $this->queuedPayload();
+
+        $this->assertStringContainsString('signature', $this->refusal(['class' => SleepJob::class, 'data' => [0]]));
+        $this->assertStringContainsString('signature', $this->refusal(['data' => [5]] + $payload));
+        $this->assertStringContainsString('signature', $this->refusal(['class' => SealUnsealedJob::class] + $payload));
+        $this->assertStringContainsString('signature', $this->refusal(['queued_at' => time() + 60] + $payload));
+    }
+
+    // A copy of a job that has run is refused, although its signature verifies
+    public function test_a_job_runs_only_once(): void
+    {
+        $payload = $this->queuedPayload();
+
+        $this->assertInstanceOf(SleepJob::class, (new QueueService())->openJob(['payload' => json_encode($payload)]));
+        $this->assertStringContainsString('already run', $this->refusal($payload));
+    }
+
+    // A signed job kept back for more than a day is refused
+    public function test_an_old_job_is_refused(): void
+    {
+        $job = ['class' => SleepJob::class, 'data' => [0], 'queued_at' => time() - QueueService::MAX_JOB_AGE_SECONDS - 1, 'nonce' => 'old'];
+        $job['mac'] = (new \ReflectionMethod(QueueService::class, 'jobMac'))->invoke(null, $job);
+
+        $this->assertStringContainsString('more than a day', $this->refusal($job));
     }
 }

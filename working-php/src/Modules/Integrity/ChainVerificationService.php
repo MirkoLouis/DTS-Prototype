@@ -2,6 +2,8 @@
 
 namespace App\Modules\Integrity;
 
+use App\Modules\Documents\DocumentWorkflowService;
+
 /**
  * Part of the Trust Builder: verification of log entries and whole chains (block hash, link, Ed25519 signature, snapshot against state hash,
  * live row against the newest state hash). Shared by the integrity check, recovery (unfreeze, auto-resolve),
@@ -11,6 +13,9 @@ class ChainVerificationService
 {
     // Action of the automatic freeze: it keeps the last valid state hash while its snapshot is the tampered row
     private const AUTO_FREEZE_ACTION = 'System Auto-Freeze';
+
+    // Action of an administrator's freeze
+    private const ADMIN_FREEZE_ACTION = 'ADMIN: Document frozen.';
 
     /**
      * Check one entry against the hash of the entry before it.
@@ -76,7 +81,7 @@ class ChainVerificationService
 
     /**
      * Verify a whole chain from genesis: every block hash, link and signature, the snapshot of each entry against
-     * its state hash, and the live row against the newest entry's state hash.
+     * its state hash, and the live row against the newest entry's state hash and the workflow state the entries leave behind.
      *
      * @param array $document the full live row
      * @param array $logs every log row of the document in id order
@@ -114,6 +119,43 @@ class ChainVerificationService
         $newest = end($logs);
         if ($newest !== false && !self::liveStateMatches($document, (string) $newest['document_state_hash'])) {
             return "the document's content does not match the state hash of its newest entry";
+        }
+
+        return self::workflowProblem($document, $logs);
+    }
+
+    /**
+     * How the live workflow fields differ from what the log entries leave behind, or null when they agree.
+     *
+     * The status follows from the signed actions, so it is checked even when every seal is gone. Step, holder, decline reason
+     * and release are compared with the newest regular entry's snapshot, for the fields it holds (seeded and imported
+     * snapshots hold none of them).
+     */
+    private static function workflowProblem(array $document, array $logs): ?string
+    {
+        // ADMIN actions and the automatic freeze are not workflow steps
+        $regular = array_filter($logs, fn ($log) => !str_starts_with($log['action'], 'ADMIN:') && $log['action'] !== self::AUTO_FREEZE_ACTION);
+        if ($regular === []) {
+            return null;
+        }
+        $newestRegular = end($regular);
+        $newestAction = end($logs)['action'];
+        try {
+            $expected = in_array($newestAction, [self::AUTO_FREEZE_ACTION, self::ADMIN_FREEZE_ACTION], true)
+                ? 'frozen'
+                : DocumentWorkflowService::statusForAction($newestRegular['action']);
+        } catch (\Exception $e) {
+            return "the status after entry {$newestRegular['id']} cannot be told from its action";
+        }
+        if ($document['status'] !== $expected) {
+            return "the document's status is {$document['status']}, but its entries leave it {$expected}";
+        }
+
+        $snapshot = json_decode((string) $newestRegular['document_snapshot'], true) ?: [];
+        foreach (['current_step', 'current_department_id', 'decline_reason', 'released_by_user_id', 'released_at'] as $field) {
+            if (array_key_exists($field, $snapshot) && (string) $snapshot[$field] !== (string) $document[$field]) {
+                return "the document's {$field} does not match the snapshot of entry {$newestRegular['id']}";
+            }
         }
 
         return null;

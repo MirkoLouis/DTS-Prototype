@@ -2,19 +2,41 @@
 
 namespace App\Modules\System;
 
+use App\Common\Config\Config;
 use App\Common\Database\Database;
+use App\Common\Security\IntegrityKey;
+use App\Modules\Analytics\Jobs\GenerateReportJob;
+use App\Modules\Integrity\Jobs\IntegrityCheckJob;
+use App\Modules\Integrity\Jobs\SealUnsealedJob;
+use App\Modules\System\Jobs\CreateBackupJob;
+use App\Modules\System\Jobs\RestoreBackupJob;
 
 /**
  * The database job queue (jobs table): claiming a job and tracking whether a running job is alive.
  *
  * Used by the worker (console.php), the job runner (runner.php) and the heartbeat helper
  * (scripts/job-heartbeat.php).
+ *
+ * A job row is signed with APP_INTEGRITY_KEY when it is queued and checked before it runs, so a row written straight
+ * into the jobs table never runs. See documentation/CHAIN_SEAL.md, "Queued jobs are signed".
  */
 class QueueService
 {
     // The next due, unreserved job. Oldest availability first, then id; the order matches the index
     // jobs(reserved_at, available_at), whose entries end in the id, so MySQL reads one row and does not sort
     public const NEXT_PENDING_SQL = "SELECT * FROM jobs WHERE reserved_at IS NULL AND available_at <= UNIX_TIMESTAMP() ORDER BY available_at ASC, id ASC LIMIT 1";
+
+    // The only classes a job may name
+    private const JOB_CLASSES = [
+        CreateBackupJob::class,
+        RestoreBackupJob::class,
+        IntegrityCheckJob::class,
+        SealUnsealedJob::class,
+        GenerateReportJob::class,
+    ];
+
+    // A job that has not started this many seconds after it was queued is refused
+    public const MAX_JOB_AGE_SECONDS = 86400;
 
     private Database $db;
 
@@ -28,19 +50,99 @@ class QueueService
      *
      * @param class-string $jobClass a class with a handle() method; its constructor receives $data as arguments
      * @param array $data constructor arguments, stored as JSON (never put secrets such as a PIN here)
-     * @throws \InvalidArgumentException when the class does not exist
+     * @throws \InvalidArgumentException when the class is not a known job
+     * @throws \App\Common\Security\IntegrityKeyMissingException when there is no key to sign the job with
      */
     public function dispatch(string $jobClass, array $data = []): int
     {
-        if (!class_exists($jobClass)) {
-            throw new \InvalidArgumentException("Job class {$jobClass} not found.");
+        if (!self::isJobClass($jobClass)) {
+            throw new \InvalidArgumentException("{$jobClass} is not a known job class.");
         }
+        $job = ['class' => $jobClass, 'data' => array_values($data), 'queued_at' => time(), 'nonce' => bin2hex(random_bytes(16))];
         $this->db->query(
             "INSERT INTO jobs (queue, payload, attempts, available_at, created_at) VALUES ('default', :payload, 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP())",
-            [':payload' => json_encode(['class' => $jobClass, 'data' => array_values($data)])]
+            [':payload' => json_encode($job + ['mac' => self::jobMac($job)])]
         );
 
         return (int) $this->db->getConnection()->lastInsertId();
+    }
+
+    /**
+     * Check a claimed job's signature, age and single use, and return the job object to run.
+     *
+     * The nonce is remembered in a file outside the database, so a copied row cannot run a job a second time.
+     *
+     * @param array $row the row of the jobs table
+     * @throws \RuntimeException when the job was not queued by the application, is too old or has already run
+     */
+    public function openJob(array $row): object
+    {
+        $job = json_decode((string) $row['payload'], true);
+        if (!is_array($job) || !is_string($job['mac'] ?? null) || !hash_equals(self::jobMac($job), $job['mac'])) {
+            throw new \RuntimeException('Job refused: its signature does not verify, so the application did not queue it (or it was queued before version 2.7.26).');
+        }
+        if (!self::isJobClass($job['class'])) {
+            throw new \RuntimeException("Job refused: {$job['class']} is not a known job class.");
+        }
+        if (time() - $job['queued_at'] > self::MAX_JOB_AGE_SECONDS) {
+            throw new \RuntimeException('Job refused: it was queued more than a day ago. Start it again if it is still needed.');
+        }
+        self::useNonce($job['nonce']);
+
+        return new $job['class'](...$job['data']);
+    }
+
+    /**
+     * Whether a class may run as a job (the test suite may also queue its own job classes).
+     */
+    private static function isJobClass(string $class): bool
+    {
+        return in_array($class, self::JOB_CLASSES, true)
+            || (Config::isTesting() && str_starts_with($class, 'Tests\\Support\\') && class_exists($class));
+    }
+
+    /**
+     * The signature of a job: HMAC over its class, arguments, queue time and nonce.
+     */
+    private static function jobMac(array $job): string
+    {
+        return IntegrityKey::hmac(json_encode(
+            ['queued-job-v1', $job['class'] ?? null, $job['data'] ?? null, $job['queued_at'] ?? null, $job['nonce'] ?? null],
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+        ));
+    }
+
+    /**
+     * Folder with one empty file per job that has started; the test suite keeps its own.
+     */
+    private static function usedNonceDirectory(): string
+    {
+        return Config::isTesting() ? Config::testPath('logs/used-jobs') : BASE_PATH . '/storage/logs/used-jobs';
+    }
+
+    /**
+     * Mark a nonce as used, once: mode 'x' creates the file and fails when it is already there.
+     */
+    private static function useNonce(string $nonce): void
+    {
+        $directory = self::usedNonceDirectory();
+        if (!is_dir($directory)) {
+            @mkdir($directory, 0770, true);
+        }
+
+        // Older nonces belong to jobs the age limit already refuses
+        foreach (glob($directory . '/*.log') ?: [] as $file) {
+            if (time() - (int) @filemtime($file) > 2 * self::MAX_JOB_AGE_SECONDS) {
+                @unlink($file);
+            }
+        }
+
+        $path = $directory . '/' . $nonce . '.log';
+        $handle = @fopen($path, 'x');
+        if ($handle === false) {
+            throw new \RuntimeException(is_file($path) ? 'Job refused: it has already run.' : "Job refused: {$directory} is not writable, so its single use cannot be recorded.");
+        }
+        fclose($handle);
     }
 
     /**
