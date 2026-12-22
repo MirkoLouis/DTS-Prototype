@@ -90,6 +90,25 @@ class ChainVerificationService
      */
     public static function verifyChain(array $document, array $logs, bool $checkSeals): ?string
     {
+        $problem = self::entriesProblem($logs, $checkSeals);
+        if ($problem !== null) {
+            return $problem;
+        }
+
+        // The live row must still match what the newest entry sealed
+        $newest = end($logs);
+        if ($newest !== false && !self::liveStateMatches($document, (string) $newest['document_state_hash'])) {
+            return "the document's content does not match the state hash of its newest entry";
+        }
+
+        return self::workflowProblem($document, $logs);
+    }
+
+    /**
+     * The first problem in the entries themselves (see verifyChain), or null; the live row is not looked at.
+     */
+    public static function entriesProblem(array $logs, bool $checkSeals): ?string
+    {
         $expectedPrevious = HashChainService::GENESIS_HASH;
         foreach ($logs as $log) {
             $checks = self::checkEntry($log, $expectedPrevious);
@@ -115,13 +134,46 @@ class ChainVerificationService
             $expectedPrevious = $log['hash'];
         }
 
-        // The live row must still match what the newest entry sealed
-        $newest = end($logs);
-        if ($newest !== false && !self::liveStateMatches($document, (string) $newest['document_state_hash'])) {
-            return "the document's content does not match the state hash of its newest entry";
+        return null;
+    }
+
+    /**
+     * The submission and decline dates a document should have according to its signed entries.
+     *
+     * A live date within a minute of the entry's time is right and returned as it is (the row and its entry are written one
+     * after the other). Without a submission entry the submission date cannot be judged and is returned as it is too.
+     *
+     * @return array{created_at: ?string, declined_at: ?string}
+     */
+    public static function signedDates(array $document, array $logs): array
+    {
+        $submitted = $logs !== [] && $logs[0]['action'] === 'Submitted' ? $logs[0]['created_at'] : $document['created_at'];
+        $declines = array_column(array_filter($logs, fn ($log) => $log['action'] === 'Document Declined'), 'created_at');
+
+        return [
+            'created_at' => self::sameMinute($document['created_at'], $submitted) ? $document['created_at'] : $submitted,
+            'declined_at' => self::sameMinute($document['declined_at'], end($declines) ?: null) ? $document['declined_at'] : (end($declines) ?: null),
+        ];
+    }
+
+    /**
+     * Whether the live submission and decline dates agree with the signed entries.
+     */
+    public static function datesMatch(array $document, array $logs): bool
+    {
+        return self::signedDates($document, $logs) === ['created_at' => $document['created_at'], 'declined_at' => $document['declined_at']];
+    }
+
+    /**
+     * Whether two database times are at most a minute apart (two missing ones are equal).
+     */
+    private static function sameMinute(?string $first, ?string $second): bool
+    {
+        if ($first === null || $second === null) {
+            return $first === $second;
         }
 
-        return self::workflowProblem($document, $logs);
+        return abs(HashChainService::logTimestamp($first) - HashChainService::logTimestamp($second)) <= 60;
     }
 
     /**

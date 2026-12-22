@@ -80,6 +80,17 @@ function runScheduledTasks(\App\Modules\System\WorkerScheduleService $schedule, 
         }
     }
 
+    // 0b. Full Integrity Check every 24 hours; administrators are notified when it finds a problem
+    if ($schedule->isDue('integrity_check', 86400, $now)) {
+        $schedule->markRun('integrity_check', $now);
+        try {
+            \App\Modules\Integrity\IntegrityCheckService::startOrAttach(null);
+            echo "⏰ [Worker Scheduler] Daily Integrity Check queued.\n";
+        } catch (\Throwable $e) {
+            echo "⏰ [Worker Scheduler] Daily Integrity Check could not be queued: " . $e->getMessage() . "\n";
+        }
+    }
+
     // 1. Sample database performance metrics every 5 minutes (300s)
     if ($schedule->isDue('db_metrics_sample', 300, $now)) {
         $schedule->markRun('db_metrics_sample', $now);

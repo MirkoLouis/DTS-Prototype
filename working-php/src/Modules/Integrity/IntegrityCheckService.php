@@ -43,6 +43,29 @@ class IntegrityCheckService
     }
 
     /**
+     * Whether a check's results show no problem at all.
+     *
+     * Results written before a part existed have no entry for it; that part is then not counted.
+     */
+    public static function allVerified(array $results): bool
+    {
+        $counts = ['invalid_entry_seals', 'invalid_chain_seals', 'unsealed_entries', 'unsealed_documents', 'chain_seals_old_version', 'live_state_errors_count'];
+        foreach ($counts as $count) {
+            if (($results[$count] ?? 0) != 0) {
+                return false;
+            }
+        }
+        $checkpoint = $results['checkpoint'] ?? null;
+
+        return $results['verified_percentage'] == 100
+            && ($results['seal_configured'] ?? true)
+            && ($checkpoint === null || ($checkpoint['missing_heads'] == 0 && $checkpoint['file_intact']))
+            && ($results['audit_log']['bad_lines'] ?? []) === []
+            && ($results['account_seals']['accounts'] ?? []) === []
+            && ($results['account_seals']['keys'] ?? []) === [];
+    }
+
+    /**
      * Attach to the running check, or queue a new one; returns the check id and whether it was already running.
      *
      * @return array{job_id: string, attached: bool}

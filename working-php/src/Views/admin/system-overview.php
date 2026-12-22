@@ -136,28 +136,16 @@ ob_start(); ?>
                                 <h3 class="text-lg font-bold mb-4 text-center">Verification Status</h3>
                                 <div id="integrity-status-container" class="text-center">
                                     <?php
-                                        // Green only when every check passed, including the checkpoint comparison
-                                        $cp = $integrityCheckResult['checkpoint'] ?? null;
                                         // Results written before the audit log was checked have no entry for it
                                         $auditLog = $integrityCheckResult['audit_log'] ?? null;
                                         // Results written before the chain seal existed have no seal entries; a missing key is never green
                                         $sealsChecked = isset($integrityCheckResult['seal_configured']);
                                         $sealsConfigured = $sealsChecked && $integrityCheckResult['seal_configured'];
-                                        $sealsClean = !$sealsChecked || ($sealsConfigured
-                                            && ($integrityCheckResult['invalid_entry_seals'] ?? 0) == 0
-                                            && ($integrityCheckResult['invalid_chain_seals'] ?? 0) == 0
-                                            && ($integrityCheckResult['unsealed_entries'] ?? 0) == 0
-                                            && ($integrityCheckResult['unsealed_documents'] ?? 0) == 0
-                                            && ($integrityCheckResult['chain_seals_old_version'] ?? 0) == 0);
                                         // Results written before the account seals existed have no entry for them
                                         $accountSeals = $integrityCheckResult['account_seals'] ?? null;
                                         $changedAccounts = $accountSeals === null ? [] : array_values(array_unique([...$accountSeals['accounts'], ...$accountSeals['keys']]));
-                                        $allVerified = $integrityCheckResult['verified_percentage'] == 100
-                                            && $changedAccounts === []
-                                            && $sealsClean
-                                            && ($integrityCheckResult['live_state_errors_count'] ?? 0) == 0
-                                            && ($cp === null || ($cp['missing_heads'] == 0 && $cp['file_intact']))
-                                            && ($auditLog === null || $auditLog['bad_lines'] === []);
+                                        // Green only when every check passed
+                                        $allVerified = \App\Modules\Integrity\IntegrityCheckService::allVerified($integrityCheckResult);
                                     ?>
                                     <div class="text-5xl font-bold <?= $allVerified ? 'text-green-500' : 'text-red-500' ?>" id="verified-percentage">
                                         <?= htmlspecialchars($integrityCheckResult['verified_percentage']) ?>%

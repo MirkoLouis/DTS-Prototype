@@ -17,8 +17,8 @@ class PreActionIntegrityService
     /**
      * Verify the current live state of a document against its last cryptographic log.
      *
-     * Compares the live document row against the state sealed in its most recent cryptographic log
-     * to detect unauthorized database tampering.
+     * Compares the live document row against the state sealed in its most recent cryptographic log, then verifies every
+     * entry of its chain, to detect unauthorized database tampering.
      */
     public static function passes(array $document): bool
     {
@@ -73,7 +73,16 @@ class PreActionIntegrityService
             throw $refusal;
         }
 
-        return $status === ChainSealService::SEAL_CURRENT;
+        if ($status !== ChainSealService::SEAL_CURRENT) {
+            return false;
+        }
+
+        // Every entry must verify, so an edited log text stops the document too. Keys may have changed since a long-running
+        // worker last read them
+        DigitalSignatureService::clearKeyCache();
+        $logs = $db->query('SELECT * FROM document_logs WHERE document_id = :id ORDER BY id', [':id' => $document['id']])->fetchAll();
+
+        return ChainVerificationService::entriesProblem($logs, true) === null;
     }
 
     /**

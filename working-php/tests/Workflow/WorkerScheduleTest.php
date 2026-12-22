@@ -62,4 +62,13 @@ class WorkerScheduleTest extends TestCase
         $this->assertSame(self::T0, $schedule->lastRun('checkpoint'));
         $this->assertNull($schedule->lastRun('db_metrics_sample'));
     }
+
+    // A last run in the future (clock corrected, or the row edited) does not hold a task back
+    public function test_a_last_run_in_the_future_is_due(): void
+    {
+        $schedule = new WorkerScheduleService();
+        $schedule->markRun('integrity_check', self::T0 + 10 * self::DAY);
+
+        $this->assertTrue($schedule->isDue('integrity_check', self::DAY, self::T0));
+    }
 }

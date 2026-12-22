@@ -1,7 +1,8 @@
 <?php
 
 /**
- * Last step of the Node seeders: seal the accounts and keys they wrote, and record that the documents were replaced.
+ * Last step of the Node seeders: record the database as sealed, seal the accounts and keys they wrote, and record that the
+ * documents were replaced. From then on a missing seal counts as tampering, also on a new installation without documents.
  * Usage: php scripts/seeders/finish-seeding.php
  */
 
@@ -11,8 +12,10 @@ date_default_timezone_set(\App\Modules\Integrity\HashChainService::APP_TIMEZONE)
 
 use App\Common\Config\Config;
 use App\Modules\Integrity\AccountSealService;
+use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\Jobs\ChainCheckpointJob;
 use App\Modules\System\SystemAuditService;
 
 SystemAuditService::record(ChainCheckpointJob::SEEDED_EVENT, ['database' => (string) Config::get('database', 'dbname', '')]);
+ChainSealService::sealExisting();
 echo 'Accounts sealed: ' . AccountSealService::sealAll() . "\n";

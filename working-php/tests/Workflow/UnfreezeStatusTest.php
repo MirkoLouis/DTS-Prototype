@@ -2,6 +2,11 @@
 
 namespace Tests\Workflow;
 
+use Tests\Support\IntegrityAudit;
+use App\Modules\System\SystemAuditService;
+use App\Modules\Integrity\Jobs\IntegrityCheckJob;
+use App\Modules\Integrity\IntegrityCheckService;
+use App\Modules\Integrity\ChainSealService;
 use App\Common\Database\Database;
 use App\Modules\Integrity\HashChainService;
 use App\Modules\Integrity\PreActionIntegrityService;
@@ -281,5 +286,78 @@ class UnfreezeStatusTest extends TestCase
 
         $this->assertSame($before + 1, $this->logCount($s['id']));
         $this->assertSame('frozen', $this->doc($s['id'])['status']);
+    }
+
+    // An edited submission or decline date is reported by the Integrity Check and put back by Auto-resolve
+    public function test_edited_dates_are_reported_and_restored(): void
+    {
+        $s = Fixtures::submit();
+        Fixtures::advanceTo($s['id'], 'declined');
+        $before = $this->doc($s['id']);
+        $this->assertSame(0, IntegrityAudit::run($this->fx['users']['admin'])['live_state_errors_count']);
+
+        Database::getInstance()->query("UPDATE documents SET created_at = '2020-01-01 00:00:00', declined_at = NULL WHERE id = :id", [':id' => $s['id']]);
+        $this->assertSame([$s['tracking_code']], IntegrityAudit::run($this->fx['users']['admin'])['mismatched_document_tracking_codes']);
+
+        (new DocumentWorkflowService())->autoResolveDocument($s['tracking_code'], $this->admin(), TestDatabase::PIN);
+        $after = $this->doc($s['id']);
+        foreach (['created_at', 'declined_at'] as $field) {
+            $this->assertEqualsWithDelta(strtotime($before[$field]), strtotime($after[$field]), 60, $field);
+        }
+        $this->assertSame(0, IntegrityAudit::run($this->fx['users']['admin'])['live_state_errors_count']);
+    }
+
+    // An edited older entry stops the document, and recovery refuses because it cannot repair that entry
+    public function test_an_edited_older_entry_stops_the_document_and_its_recovery(): void
+    {
+        $s = Fixtures::submit();
+        Fixtures::advanceTo($s['id'], 'in_transit');
+        Database::getInstance()->query("UPDATE document_logs SET remarks = 'edited' WHERE document_id = :id ORDER BY id LIMIT 1", [':id' => $s['id']]);
+
+        try {
+            (new DocumentWorkflowService())->scanDocument($s['tracking_code'], Fixtures::user('cash.unit'), TestDatabase::PIN);
+            $this->fail('The action was accepted.');
+        } catch (\Exception $e) {
+            $this->assertStringContainsString('failed integrity check', $e->getMessage());
+        }
+        $this->assertSame('frozen', $this->doc($s['id'])['status']);
+
+        $this->expectExceptionMessage('cannot be trusted for recovery');
+        (new DocumentWorkflowService())->autoResolveDocument($s['tracking_code'], $this->admin(), TestDatabase::PIN);
+    }
+
+    // A refused action is recorded with who tried it
+    public function test_a_refused_action_is_recorded(): void
+    {
+        $s = Fixtures::submit();
+        Fixtures::advanceTo($s['id'], 'in_transit');
+
+        try {
+            (new DocumentWorkflowService())->scanDocument($s['tracking_code'], Fixtures::user('personnel.unit'), TestDatabase::PIN);
+        } catch (\Exception $e) {
+            $this->assertStringContainsString('Action Denied', $e->getMessage());
+        }
+
+        $this->assertTrue(SystemAuditService::lookup('document_action_refused', ['document_id' => $s['id'], 'user_id' => $this->fx['users']['personnel.unit'], 'action' => 'process'])['found']);
+    }
+
+    // The daily check notifies the administrators about a problem, and only then
+    public function test_the_daily_check_notifies_administrators(): void
+    {
+        $s = Fixtures::submit();
+        ChainSealService::sealExisting();
+        $notices = fn () => (int) Database::getInstance()->query("SELECT COUNT(*) FROM notifications WHERE title = 'Integrity Check found a problem' AND user_id = :u", [':u' => $this->fx['users']['admin']])->fetchColumn();
+        $daily = function (): void {
+            $id = IntegrityCheckService::startOrAttach(null)['job_id'];
+            (new IntegrityCheckJob($id))->handle();
+            Database::getInstance()->query('DELETE FROM jobs');
+        };
+
+        $daily();
+        $this->assertSame(0, $notices());
+
+        Database::getInstance()->query("UPDATE documents SET title = 'edited' WHERE id = :id", [':id' => $s['id']]);
+        $daily();
+        $this->assertSame(1, $notices());
     }
 }
