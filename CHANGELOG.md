@@ -11,6 +11,11 @@ All notable changes to this project will be documented in this file.
 - **A document whose workflow state was edited is no longer sealed.** Sealing compares the status with the signed entries, and the step, holder, decline reason and release with the newest entry's snapshot.
 - **Accounts and signing keys carry seals.** A role, credential or public key written with SQL is refused and listed by the Integrity Check as "Changed accounts". Nothing is enforced until `php scripts/seal-accounts.php` has been run once.
 - **Deleted and rolled back entries stay reported.** A missing chain head is carried into later checkpoints instead of being forgotten, and entries written between checkpoints are kept in `storage/logs/chain-heads.log`. `php scripts/create-checkpoint.php --accept-missing` accepts a known loss.
+- **The pre-action check verifies every log entry**, so an edited remark, action, time or signer stops the document before the next action. An edited entry cannot be repaired: Unfreeze and Auto-resolve refuse, and a backup has to be restored.
+- **The worker runs an Integrity Check every day** and notifies every administrator when it finds a problem.
+- **Account changes need the admin's Security PIN** (create, edit, deactivate, reactivate) and are recorded in the system audit log, as are refused document actions. An account change that cannot be recorded is undone. `DELETE /users/{id}` carries no PIN and is now refused.
+- **Submission and decline dates are checked** against the signed entries and restored by recovery. The account seal covers the display name.
+- **New installations are recorded as sealed** by `seed:prod`, so removing a document's seals counts as tampering from the start.
 
 ### Fixed
 - **Unfreeze and Auto-resolve restore the release date** from the verified entry. They used to keep, and seal, a forged one.
@@ -25,7 +30,7 @@ All notable changes to this project will be documented in this file.
 3. Check the Users page, then run `php scripts/seal-accounts.php`.
 
 ### Tests
-- `AccountSealTest` (`composer run test:account-seal`), and new cases in `QueueServiceTest`, `ChainCheckpointHeadsTest`, `UnfreezeStatusTest`, `SealUnsealedJobTest` and `SessionRefreshTest`.
+- `AccountSealTest` (`composer run test:account-seal`), and new cases in `QueueServiceTest`, `ChainCheckpointHeadsTest`, `UnfreezeStatusTest`, `SealUnsealedJobTest`, `SessionRefreshTest`, `UserDeactivationTest`, `UserServiceTest` and `WorkerScheduleTest`.
 
 ## 2026-12-18
 

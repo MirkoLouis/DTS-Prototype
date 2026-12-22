@@ -73,9 +73,9 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 
 | Command | What it checks |
 | :--- | :--- |
-| `test:user-deactivation` | The users page deactivates and reactivates accounts instead of deleting them; only admins can, never on themselves. |
+| `test:user-deactivation` | The users page deactivates and reactivates accounts instead of deleting them; only admins can, never on themselves. Account changes need the admin's PIN and are recorded in the system audit log. |
 | `test:deactivated-login` | Deactivated accounts cannot sign in and are signed out on their next request (401 JSON for API polling). |
-| `test:user-service` | Deactivation and reactivation rules of user accounts. |
+| `test:user-service` | Deactivation and reactivation rules of user accounts; a change that cannot be recorded in the system audit log is undone. |
 | `test:user-department` | Creating or editing an account assigns its department: required for staff and Records Officers, Records Unit for officers, none for admins. |
 | `test:session-refresh` | A signed-in user's role and department follow the database on the next request (demotion, department move). |
 | `test:user-list-filter` | The users page role filter narrows by a real role; "All Roles" and unknown values list everyone; the status filter lists active accounts unless deactivated or all are chosen; search matches name or username, also with a role filter, and an array value never errors. |

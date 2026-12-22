@@ -67,7 +67,7 @@ The DTS replaces the paper routing slip at the DepEd Division of Iligan City. A 
 - Records officers build each document's route, with suggestions learned from past routes.
 - Departments receive and complete their step, signing each action with a Security PIN. Records officers and admins can decline a document before it is routed.
 - Anyone with the tracking code sees where a document is and who holds it.
-- Edited document details or status are detected before the next action, and the document is frozen. The Integrity Check, started by an admin, finds edited or deleted log entries and signatures.
+- Edited document details, status or log entries are detected before the next action, and the document is frozen. A daily Integrity Check covers every document and notifies the admins when it finds a problem.
 - Admins get turnaround statistics, Excel and PDF reports, backups and an integrity check.
 - Light and dark themes, keyboard and screen-reader support.
 
