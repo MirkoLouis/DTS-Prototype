@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-23
+
+**Version:** 2.7.26
+
+### Security
+- **Queued jobs are signed.** The worker ran any row of the `jobs` table, so someone with write access to the database could edit a document, remove its seals and have the worker seal it again, without a key or a PIN. Jobs now carry an HMAC, are limited to five known classes, expire after a day and run once.
+- **A document whose workflow state was edited is no longer sealed.** Sealing compares the status with the signed entries, and the step, holder, decline reason and release with the newest entry's snapshot.
+- **Accounts and signing keys carry seals.** A role, credential or public key written with SQL is refused and listed by the Integrity Check as "Changed accounts". Nothing is enforced until `php scripts/seal-accounts.php` has been run once.
+- **Deleted and rolled back entries stay reported.** A missing chain head is carried into later checkpoints instead of being forgotten, and entries written between checkpoints are kept in `storage/logs/chain-heads.log`. `php scripts/create-checkpoint.php --accept-missing` accepts a known loss.
+
+### Fixed
+- **Unfreeze and Auto-resolve restore the release date** from the verified entry. They used to keep, and seal, a forged one.
+- **Simultaneous requests on a tampered document write one freeze entry.** Each used to add its own with the same parent, which broke the chain.
+
+### Changed
+- `documentation/CHAIN_SEAL.md` and `documentation/TESTING.md` describe the above and correct two claims about what someone with only database access can do.
+
+### Upgrade note
+1. Let the queue run empty before stopping the worker: jobs queued by an older version are refused.
+2. Run the master migration (two new nullable columns).
+3. Check the Users page, then run `php scripts/seal-accounts.php`.
+
+### Tests
+- `AccountSealTest` (`composer run test:account-seal`), and new cases in `QueueServiceTest`, `ChainCheckpointHeadsTest`, `UnfreezeStatusTest`, `SealUnsealedJobTest` and `SessionRefreshTest`.
+
 ## 2026-12-18
 
 **Version:** 2.7.25

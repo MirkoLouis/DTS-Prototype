@@ -17,7 +17,7 @@ The settings and habits the developers recommend for any server that holds real 
 
 - **Set `BACKUP_PASSWORD` before the first backup.** Without it no backup is made: the Backups page disables **Create Database Backup Now** and says why, Create and Restore are refused, and the daily backup fails with the same reason. Backups made unencrypted before this rule can still be restored and downloaded. A backup holds password hashes, wrapped signing keys and clients' contact details.
 - **Keep a copy of all of them away from the server** (a sealed envelope or a password manager). A backup cannot be restored without the password it was made with. Replacing `SYSTEM_SIGNING_SECRET` or `APP_INTEGRITY_KEY` makes existing log entries, checkpoints or audit lines fail verification, so the scripts refuse to overwrite a key unless you pass `--force`.
-- **`APP_INTEGRITY_KEY` now also protects the document chains.** If it is lost, the existing entry and chain seals can no longer be verified and every document fails the pre-action check, so keep the backup copy of `.env` (or at least this key) away from the server. Rotating the key means re-sealing everything: `php scripts/seal-chains.php --overwrite-existing-seals --database=<name>` after an Integrity Check that reports 100 %, and the system audit log (also keyed) then fails verification for its existing lines. Without a valid key the worker and `composer run dev`/`prod` do not start.
+- **`APP_INTEGRITY_KEY` now also protects the document chains.** If it is lost, the existing entry and chain seals can no longer be verified and every document fails the pre-action check, so keep the backup copy of `.env` (or at least this key) away from the server. Rotating the key means re-sealing everything: `php scripts/seal-chains.php --overwrite-existing-seals --database=<name>` and `php scripts/seal-accounts.php --all --database=<name>` after an Integrity Check that reports 100 %, and the system audit log (also keyed) then fails verification for its existing lines. Without a valid key the worker and `composer run dev`/`prod` do not start.
 - **Only the account that runs the app may read `.env`:** `chmod 600 working-php/.env`. NGINX serves `working-php/public/` only and refuses dot-files, so `.env` is never reachable from a browser.
 - Keep `APP_DEBUG=false`. With `true`, PHP errors (file paths, query text) are printed to the page.
 
@@ -72,7 +72,7 @@ The audit trail is tamper-evident, not tamper-proof (see the known limitation un
 
 ## 6. Routine checks
 
-- **Run Integrity Check** on System Overview at least weekly, and after any restore or update. Expect 100 % chain integrity, 0 broken links, 0 invalid signatures, 0 invalid entry seals, 0 chain seal mismatches, 0 live-state mismatches, 0 checkpoint heads missing, and "System audit log: intact".
+- **Run Integrity Check** on System Overview at least weekly, and after any restore or update. Expect 100 % chain integrity, 0 broken links, 0 invalid signatures, 0 invalid entry seals, 0 chain seal mismatches, 0 live-state mismatches, 0 checkpoint heads missing, 0 changed accounts, and "System audit log: intact".
 - **Look at Failed Jobs** on the same page. A job that "stopped sending its health ping" was cut short by a crash or a restart; start it again if it is still needed.
 - **Frozen documents** mean a document's data no longer matches its signed log. Do not unfreeze one until you know why (admin manual, 4.3).
 
