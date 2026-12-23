@@ -21,6 +21,8 @@ All notable changes to this project will be documented in this file.
 - **Unfreeze and Auto-resolve restore the release date** from the verified entry. They used to keep, and seal, a forged one.
 - **Simultaneous requests on a tampered document write one freeze entry.** Each used to add its own with the same parent, which broke the chain.
 
+- **`fast-seed.php` writes documents that match their log.** A "processing" document could end on a completed step, and a document could be dated later than now. The new checks report both on data seeded by an older version: seed again.
+
 ### Changed
 - `documentation/CHAIN_SEAL.md` and `documentation/TESTING.md` describe the above and correct two claims about what someone with only database access can do.
 

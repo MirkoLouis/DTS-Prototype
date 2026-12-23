@@ -480,7 +480,8 @@ function buildChunk(int $startIndex, int $count, array $ctx): array {
         $person = $nameGenerator->getRandomPerson();
         $guestInfo = json_encode(['name' => $person['fullName'], 'email' => $person['email'], 'phone' => $person['phone']]);
         
-        $ts = $docTimestamps[$globalDocIndex] ?? time();
+        // A time later today would be ahead of the submission entry, which is never dated in the future
+        $ts = min($docTimestamps[$globalDocIndex] ?? time(), time());
         $createdAt = date('Y-m-d H:i:s', $ts);
         
         $routeNames = [];
@@ -588,7 +589,7 @@ function buildChunk(int $startIndex, int $count, array $ctx): array {
             $firstDepartmentName = $routeNames[0] ?? 'Unknown';
             $addLogTemplate('Accepted and Document Routing finalized', "Route finalized. In transit to {$firstDepartmentName}.", $recordsOfficer['id']);
             
-            $steps = ($aimForReleased || $aimForReadyForRelease) ? count($routeNames) : rand(1, count($routeNames));
+            $steps = ($aimForReleased || $aimForReadyForRelease) ? count($routeNames) : $currentStep;
             
             for ($s = 0; $s < $steps; $s++) {
                 $deptName = $routeNames[$s];
