@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-25
+
+**Version:** 2.7.27
+
+### Security
+- **TLS 1.2 offers only ciphers with forward secrecy** (`ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20` in `nginx/site.conf`). An Nmap scan showed that the old list (`HIGH`) also allowed 14 suites with plain RSA key exchange: traffic recorded over one of them could be decrypted later by someone who obtains the server's private key. TLS 1.3 is unchanged. Clients that support none of these ciphers can no longer connect. A running server uses the new list after its next `composer run dev` or `composer run prod` start.
+- **Three more security headers on every response**, after an OWASP ZAP baseline scan reported them missing: `Permissions-Policy` (camera for this site only, no microphone or location), `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.
+
+### Changed
+- **`composer run dev` confirms a worker restart.** After "Queue worker is not running; restarting it", the terminal prints "Queue worker restarted successfully (PID n)" once the next check, about 5 seconds later, finds the worker still running. A worker that exits again, for example because MySQL is down, gets the warning again instead.
+
 ## 2026-12-23
 
 **Version:** 2.7.26
@@ -35,17 +46,6 @@ All notable changes to this project will be documented in this file.
 ### Tests
 - `AccountSealTest` (`composer run test:account-seal`), and new cases in `QueueServiceTest`, `ChainCheckpointHeadsTest`, `UnfreezeStatusTest`, `SealUnsealedJobTest`, `SessionRefreshTest`, `UserDeactivationTest`, `UserServiceTest` and `WorkerScheduleTest`.
 - The shared-data system test (`composer run test:system`) checks that every wrong-department attempt is recorded as one refused action on its own document, and that the system audit log holds no other event.
-
-## 2026-12-18
-
-**Version:** 2.7.26
-
-### Security
-- **TLS 1.2 offers only ciphers with forward secrecy** (`ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20` in `nginx/site.conf`). An Nmap scan showed that the old list (`HIGH`) also allowed 14 suites with plain RSA key exchange: traffic recorded over one of them could be decrypted later by someone who obtains the server's private key. TLS 1.3 is unchanged. Clients that support none of these ciphers can no longer connect. A running server uses the new list after its next `composer run dev` or `composer run prod` start.
-- **Three more security headers on every response**, after an OWASP ZAP baseline scan reported them missing: `Permissions-Policy` (camera for this site only, no microphone or location), `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.
-
-### Changed
-- **`composer run dev` confirms a worker restart.** After "Queue worker is not running; restarting it", the terminal prints "Queue worker restarted successfully (PID n)" once the next check, about 5 seconds later, finds the worker still running. A worker that exits again, for example because MySQL is down, gets the warning again instead.
 
 ## 2026-12-18
 
