@@ -58,8 +58,9 @@ class ChainCheckpointJob
      * One creation at a time (worker, export, command line): the journal is trimmed by the size read at the start.
      *
      * @param bool $acceptMissing drop the missing heads after all (an administrator has looked into them)
+     * @param callable|null $onMissing receives the ids of every document whose missing heads are kept or accepted here, when there are any
      */
-    public function create(bool $acceptMissing = false): string
+    public function create(bool $acceptMissing = false, ?callable $onMissing = null): string
     {
         if (!is_dir(self::directory())) {
             mkdir(self::directory(), 0755, true);
@@ -69,7 +70,7 @@ class ChainCheckpointJob
             throw new \RuntimeException('The checkpoint folder could not be locked.');
         }
         try {
-            return $this->createLocked($acceptMissing);
+            return $this->createLocked($acceptMissing, $onMissing);
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
@@ -79,13 +80,16 @@ class ChainCheckpointJob
     /**
      * The work of create(), while the checkpoint lock is held.
      */
-    private function createLocked(bool $acceptMissing): string
+    private function createLocked(bool $acceptMissing, ?callable $onMissing): string
     {
         ChainHeadJournal::flush();
         $journal = ChainHeadJournal::read();
         $missingHeads = $this->unexplainedMissingHeads($journal['entries']);
         $missing = self::firstByDocument($missingHeads);
         if ($missing !== []) {
+            if ($onMissing !== null) {
+                $onMissing(array_keys($missing));
+            }
             SystemAuditService::record($acceptMissing ? self::ACCEPTED_EVENT : self::MISSING_EVENT, [
                 'documents' => count($missing),
                 'document_ids' => array_slice(array_keys($missing), 0, self::MAX_LISTED_IDS),
@@ -298,10 +302,9 @@ class ChainCheckpointJob
     /**
      * Verify the newest checkpoint and the entries journaled since it against the current chains.
      *
-     * @param int|null $maxIds how many document ids to list (missing_heads always counts all), or null for every one
      * @return array|null null when no checkpoint exists yet and no journaled entry is missing
      */
-    public function verifyLatest(?int $maxIds = self::MAX_LISTED_IDS): ?array
+    public function verifyLatest(): ?array
     {
         ChainHeadJournal::flush();
         $journalEntries = ChainHeadJournal::read()['entries'];
@@ -315,7 +318,7 @@ class ChainCheckpointJob
                 'document_count' => 0,
                 'file_intact' => true,
                 'missing_heads' => count($missing),
-                'missing_document_ids' => array_slice(array_keys($missing), 0, $maxIds),
+                'missing_document_ids' => array_slice(array_keys($missing), 0, self::MAX_LISTED_IDS),
             ];
         }
         $checkpoint = json_decode((string) file_get_contents($path), true);
@@ -340,7 +343,7 @@ class ChainCheckpointJob
         }
         $missing = self::firstByDocument(self::missingHeads($recorded));
         $result['missing_heads'] = count($missing);
-        $result['missing_document_ids'] = array_slice(array_keys($missing), 0, $maxIds);
+        $result['missing_document_ids'] = array_slice(array_keys($missing), 0, self::MAX_LISTED_IDS);
 
         return $result;
     }

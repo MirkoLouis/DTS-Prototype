@@ -268,12 +268,37 @@ class ChainCheckpointHeadsTest extends TestCase
         file_put_contents(ChainHeadJournal::path(), $lines);
         $this->assertCount(1000, (new ChainCheckpointJob())->verifyLatest()['missing_document_ids']);
 
-        $process = proc_open([PHP_BINARY, BASE_PATH . '/scripts/create-checkpoint.php'], [1 => ['pipe', 'w']], $pipes, BASE_PATH, array_merge(getenv(), ['APP_ENV' => 'testing']));
+        $this->assertSame(range(1, 1001), $this->idsListedByTheScript());
+    }
+
+    /**
+     * When the newest checkpoint was altered, the command line lists what it takes from the older intact one, and accepts the same.
+     */
+    public function test_the_script_lists_what_an_older_checkpoint_recorded(): void
+    {
+        $document = Fixtures::submit();
+        (new ChainCheckpointJob())->create();
+        Database::getInstance()->query('DELETE FROM document_logs WHERE document_id = :id', [':id' => $document['id']]);
+        $altered = ChainCheckpointJob::directory() . '/checkpoint-2099-01-01_000000.json';
+        file_put_contents($altered, '{}');
+
+        $this->assertSame([$document['id']], $this->idsListedByTheScript());
+        $this->assertSame([$document['id']], $this->idsListedByTheScript('--accept-missing'));
+
+        // Accepted: with the altered file out of the way, the new checkpoint has nothing missing
+        unlink($altered);
+        $this->assertSame([], $this->idsListedByTheScript());
+    }
+
+    /**
+     * Run scripts/create-checkpoint.php and return the document ids it prints.
+     */
+    private function idsListedByTheScript(string ...$arguments): array
+    {
+        $process = proc_open([PHP_BINARY, BASE_PATH . '/scripts/create-checkpoint.php', ...$arguments], [1 => ['pipe', 'w']], $pipes, BASE_PATH, array_merge(getenv(), ['APP_ENV' => 'testing']));
         $output = (string) stream_get_contents($pipes[1]);
         $this->assertSame(0, proc_close($process), $output);
 
-        $this->assertStringContainsString('missing log entries: 1001', $output);
-        $this->assertSame(1, preg_match('/ids: ([\d, ]+)/', $output, $match));
-        $this->assertSame(range(1, 1001), array_map('intval', explode(', ', trim($match[1]))));
+        return preg_match('/ids: ([\d, ]+)/', $output, $match) === 1 ? array_map('intval', explode(', ', trim($match[1]))) : [];
     }
 }

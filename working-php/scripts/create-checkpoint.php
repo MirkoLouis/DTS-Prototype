@@ -15,15 +15,11 @@ date_default_timezone_set('Asia/Manila');
 
 try {
     $accept = in_array('--accept-missing', $argv, true);
-    $job = new \App\Modules\Integrity\Jobs\ChainCheckpointJob();
-
     // Name every document, so they can be checked before all of them are accepted
-    $missing = $job->verifyLatest(null) ?? ['missing_heads' => 0, 'missing_document_ids' => []];
-    if ($missing['missing_heads'] > 0) {
-        echo "Documents with missing log entries: {$missing['missing_heads']}" . ($accept ? ' (accepted now)' : '') . "\n"
-            . '  ids: ' . implode(', ', $missing['missing_document_ids']) . "\n";
-    }
-    $path = $job->create($accept);
+    $path = (new \App\Modules\Integrity\Jobs\ChainCheckpointJob())->create($accept, function (array $documentIds) use ($accept): void {
+        echo 'Documents with missing log entries: ' . count($documentIds) . ($accept ? ' (accepted now)' : '') . "\n"
+            . '  ids: ' . implode(', ', $documentIds) . "\n";
+    });
     echo "Checkpoint written: {$path}\n";
     echo "Copy it off this machine (USB, email, print) so it is independent of the database server.\n";
 } catch (\Throwable $e) {
