@@ -92,13 +92,13 @@ Versions before 2.7.23 accept exactly one file in a backup zip, so they refuse a
 
 The worker takes its jobs from the `jobs` table, and one of them seals documents. Before 2.7.26 it ran any row it found there, so someone who could only write to the database could edit a document, remove its seals and queue the sealing job themselves.
 
-`QueueService::dispatch()` now signs every job: an HMAC under `APP_INTEGRITY_KEY` over the class, its arguments, the time it was queued and a random number. Before a job runs, `QueueService::openJob()` checks that signature, that the class is one of the five known jobs, that the job was queued less than a day ago, and that its number has not been used before. Used numbers are empty files in `storage/logs/used-jobs/`, outside the database, so a copied row cannot run a job (a restore, for example) twice. A refused job is listed under Failed Jobs with the reason.
+`QueueService::dispatch()` now signs every job: an HMAC under `APP_INTEGRITY_KEY` over the class, its arguments, the time it was queued and a random number. Before a job runs, `QueueService::openJob()` checks that signature, that the class is one of the five known jobs, that the job was queued less than a day ago, and that its number has not been used before. Used numbers are empty files in `storage/logs/used-jobs/`, outside the database, so a copied row cannot run a job (a restore, for example) twice. A refused job is listed under Failed Jobs with the reason. When a job is refused for its age, the requester is notified and the report or the documents it was holding are released.
 
 ## Missing chain heads (version 2.7.26)
 
 A checkpoint records the newest hash ("head") of every chain once a day. Two gaps are closed:
 
-- **Between checkpoints.** Every committed log entry is also appended to `storage/logs/chain-heads.log` (`ChainHeadJournal`). The Integrity Check compares those entries as well, so putting back an old document row with its old valid seal and deleting the newer entries is found even if no checkpoint saw them. Each checkpoint empties the journal.
+- **Between checkpoints.** Every committed log entry is also appended to `storage/logs/chain-heads.log` (`ChainHeadJournal`). The Integrity Check compares those entries as well, so putting back an old document row with its old valid seal and deleting the newer entries is found even if no checkpoint saw them. Each checkpoint empties the journal, except for entries that are missing from the database: those stay until they are back, explained or accepted. An entry is journaled right after its commit, so one whose process is killed in that moment is only covered by the next checkpoint.
 - **After a checkpoint.** A new checkpoint is compared with the last one first. A head that has disappeared keeps its place in the new checkpoint, and `checkpoint_heads_missing` is recorded in the system audit log, so the deletion stays reported. When the newest checkpoint file was altered, the one before it is used and `checkpoint_altered` is recorded.
 
 A head recorded before a restore (`backup_restored`) or a reseed (`documents_seeded`) is not carried over. For anything else, find out why the entries are gone, then restore a backup, or accept the loss with `php scripts/create-checkpoint.php --accept-missing`, which is recorded as `checkpoint_heads_accepted`.
@@ -112,12 +112,13 @@ Roles, passwords and public keys are read from the same database the log entries
 | `users.account_seal` | id, name, username, role, department, deactivation time, password hash, public key, encrypted private key, time the PIN was set |
 | `user_public_key_histories.seal` | id, user, public key, start and end of its period |
 
+- **An audit log that does not verify counts as sealed**, like for documents, because the damaged line may be the one that recorded it. If the accounts were never sealed, everyone is then signed out until `php scripts/seal-accounts.php --all --database=<name>` is run.
 - **Nothing changes until the accounts are sealed.** `php scripts/seal-accounts.php` seals them as they are and records `accounts_sealed` in the system audit log; `seed:prod` and the other seeders do this themselves. Check the Users page before you run it: it trusts what is there.
 - **Afterwards** an account that does not match its seal is signed out with "This account was changed outside the system", and a key period that does not match is ignored when signatures are verified. The Integrity Check lists both under "Changed accounts".
 - **Changes in the application** (create, edit, deactivate, reset, new PIN, new password) check the old seal and write the new one in the same transaction, so they cannot seal an edit made with SQL.
 - **To repair an account**, correct it, then run `php scripts/seal-accounts.php --reseal=<username> --database=<name>`. After a key rotation run it with `--all --database=<name>`.
 
-**Limits.** Putting back an account's old row together with its old seal is not noticed, so a former administrator's earlier role could be restored that way. Purpose and department names are not covered. An administrator can still reset someone's PIN and sign as them; the reset is recorded.
+**Limits.** Putting back an account's old row together with its old seal is not noticed, so a former administrator's earlier role could be restored that way. Purpose and department names are not covered. An account change is recorded just before it is committed, so a server failure in that moment can leave a record of a change that did not happen. An administrator can still reset someone's PIN and sign as them; the reset is recorded.
 
 ## Submission and decline dates (version 2.7.26)
 

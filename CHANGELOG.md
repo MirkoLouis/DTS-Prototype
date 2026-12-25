@@ -7,12 +7,12 @@ All notable changes to this project will be documented in this file.
 **Version:** 2.7.26
 
 ### Security
-- **Queued jobs are signed.** The worker ran any row of the `jobs` table, so someone with write access to the database could edit a document, remove its seals and have the worker seal it again, without a key or a PIN. Jobs now carry an HMAC, are limited to five known classes, expire after a day and run once.
+- **Queued jobs are signed.** The worker ran any row of the `jobs` table, so someone with write access to the database could edit a document, remove its seals and have the worker seal it again, without a key or a PIN. Jobs now carry an HMAC, are limited to five known classes, expire after a day and run once. An expired job releases the report or documents it was holding and tells the requester.
 - **A document whose workflow state was edited is no longer sealed.** Sealing compares the status with the signed entries, and the step, holder, decline reason and release with the newest entry's snapshot.
 - **Accounts and signing keys carry seals.** A role, credential or public key written with SQL is refused and listed by the Integrity Check as "Changed accounts". Nothing is enforced until `php scripts/seal-accounts.php` has been run once.
-- **Deleted and rolled back entries stay reported.** A missing chain head is carried into later checkpoints instead of being forgotten, and entries written between checkpoints are kept in `storage/logs/chain-heads.log`. `php scripts/create-checkpoint.php --accept-missing` accepts a known loss.
+- **Deleted and rolled back entries stay reported.** A missing chain head is carried into later checkpoints instead of being forgotten, and entries written between checkpoints are kept in `storage/logs/chain-heads.log`. `php scripts/create-checkpoint.php` lists the documents concerned, and `--accept-missing` accepts a known loss. Only one checkpoint is written at a time, and every missing entry stays on record until it is back or accepted.
 - **The pre-action check verifies every log entry**, so an edited remark, action, time or signer stops the document before the next action. An edited entry cannot be repaired: Unfreeze and Auto-resolve refuse, and a backup has to be restored.
-- **The worker runs an Integrity Check every day** and notifies every administrator when it finds a problem.
+- **The worker runs an Integrity Check every day** and notifies every administrator when it finds a problem. It waits for a check that is already running and starts its own afterwards. Accounts that were never sealed count as a problem.
 - **Account changes need the admin's Security PIN** (create, edit, deactivate, reactivate) and are recorded in the system audit log, as are refused document actions. An account change that cannot be recorded is undone, and one that cannot be sealed leaves no event. `DELETE /users/{id}` carries no PIN and is now refused.
 - **Submission and decline dates are checked** against the signed entries and restored by recovery. The account seal covers the display name.
 - **New installations are recorded as sealed** by `seed:prod`, so removing a document's seals counts as tampering from the start.
@@ -29,7 +29,7 @@ All notable changes to this project will be documented in this file.
 ### Upgrade note
 1. Let the queue run empty before stopping the worker: jobs queued by an older version are refused.
 2. Run the master migration (two new nullable columns).
-3. Check the Users page, then run `php scripts/seal-accounts.php`.
+3. Check the Users page, then run `php scripts/seal-accounts.php`. If the system audit log does not verify (after an earlier key change, for example), nobody can sign in until this has run: use `--all --database=<name>`.
 
 ### Tests
 - `AccountSealTest` (`composer run test:account-seal`), and new cases in `QueueServiceTest`, `ChainCheckpointHeadsTest`, `UnfreezeStatusTest`, `SealUnsealedJobTest`, `SessionRefreshTest`, `UserDeactivationTest`, `UserServiceTest` and `WorkerScheduleTest`.
