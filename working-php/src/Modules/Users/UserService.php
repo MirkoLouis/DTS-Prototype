@@ -92,15 +92,12 @@ class UserService
             throw new \DomainException('You cannot deactivate your own account.');
         }
 
-        AccountSealService::change($userId, function () use ($userId, $actingUserId) {
-            $changed = Database::getInstance()->query(
-                'UPDATE users SET deactivated_at = NOW(), updated_at = NOW() WHERE id = :id AND deactivated_at IS NULL',
-                [':id' => $userId]
-            )->rowCount();
-            if ($changed > 0) {
-                SystemAuditService::recordOrFail('user_deactivated', ['target_user_id' => $userId, 'user_id' => $actingUserId]);
-            }
-        });
+        $this->changeStatus(
+            'UPDATE users SET deactivated_at = NOW(), updated_at = NOW() WHERE id = :id AND deactivated_at IS NULL',
+            'user_deactivated',
+            $userId,
+            $actingUserId
+        );
     }
 
     /**
@@ -108,14 +105,27 @@ class UserService
      */
     public function reactivate(int $userId, int $actingUserId): void
     {
-        AccountSealService::change($userId, function () use ($userId, $actingUserId) {
-            $changed = Database::getInstance()->query(
-                'UPDATE users SET deactivated_at = NULL, updated_at = NOW() WHERE id = :id AND deactivated_at IS NOT NULL',
-                [':id' => $userId]
-            )->rowCount();
-            if ($changed > 0) {
-                SystemAuditService::recordOrFail('user_reactivated', ['target_user_id' => $userId, 'user_id' => $actingUserId]);
+        $this->changeStatus(
+            'UPDATE users SET deactivated_at = NULL, updated_at = NOW() WHERE id = :id AND deactivated_at IS NOT NULL',
+            'user_reactivated',
+            $userId,
+            $actingUserId
+        );
+    }
+
+    /**
+     * Run a status update, seal the account and record the event when a row changed.
+     */
+    private function changeStatus(string $updateSql, string $event, int $userId, int $actingUserId): void
+    {
+        AccountSealService::change(
+            $userId,
+            fn () => Database::getInstance()->query($updateSql, [':id' => $userId])->rowCount(),
+            function (int $changedRows) use ($event, $userId, $actingUserId) {
+                if ($changedRows > 0) {
+                    SystemAuditService::recordOrFail($event, ['target_user_id' => $userId, 'user_id' => $actingUserId]);
+                }
             }
-        });
+        );
     }
 }

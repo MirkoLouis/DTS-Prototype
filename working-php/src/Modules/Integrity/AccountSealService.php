@@ -54,11 +54,13 @@ class AccountSealService
      *
      * The rows are locked and must be trusted first, so a legitimate change never seals someone else's edit.
      *
+     * @param callable|null $record writes the change's audit event; it gets what $write returned. It runs after the sealing,
+     *                              because the audit log is a file: an event written before a failed seal would stay
      * @throws \DomainException when the account or one of its key periods was changed outside the application
      */
-    public static function change(int $userId, callable $write): void
+    public static function change(int $userId, callable $write, ?callable $record = null): void
     {
-        self::inTransaction(function () use ($userId, $write) {
+        self::inTransaction(function () use ($userId, $write, $record) {
             [$accounts, $periods] = self::rows($userId);
             foreach ($accounts as $account) {
                 if (!self::accountIsTrusted($account)) {
@@ -70,8 +72,11 @@ class AccountSealService
                     throw new \DomainException(self::REFUSAL);
                 }
             }
-            $write();
+            $result = $write();
             self::seal($userId);
+            if ($record !== null) {
+                $record($result);
+            }
         });
     }
 

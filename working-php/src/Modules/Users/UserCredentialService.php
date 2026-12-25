@@ -47,7 +47,7 @@ class UserCredentialService
      */
     public function reset(int $userId, string $target, int $actingUserId): void
     {
-        AccountSealService::change($userId, function () use ($userId, $target, $actingUserId) {
+        AccountSealService::change($userId, function () use ($userId, $target) {
             // The sign-in password goes back to the default and the account is flagged for the reminder
             if ($target === self::TARGET_PASSWORD || $target === self::TARGET_BOTH) {
                 $this->resetSignInPassword($userId);
@@ -57,8 +57,7 @@ class UserCredentialService
             if ($target === self::TARGET_PIN || $target === self::TARGET_BOTH) {
                 $this->resetSecurityPin($userId);
             }
-            SystemAuditService::recordOrFail('user_credentials_reset', ['target_user_id' => $userId, 'target' => $target, 'user_id' => $actingUserId]);
-        });
+        }, fn () => SystemAuditService::recordOrFail('user_credentials_reset', ['target_user_id' => $userId, 'target' => $target, 'user_id' => $actingUserId]));
     }
 
     /**

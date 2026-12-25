@@ -13,7 +13,7 @@ All notable changes to this project will be documented in this file.
 - **Deleted and rolled back entries stay reported.** A missing chain head is carried into later checkpoints instead of being forgotten, and entries written between checkpoints are kept in `storage/logs/chain-heads.log`. `php scripts/create-checkpoint.php --accept-missing` accepts a known loss.
 - **The pre-action check verifies every log entry**, so an edited remark, action, time or signer stops the document before the next action. An edited entry cannot be repaired: Unfreeze and Auto-resolve refuse, and a backup has to be restored.
 - **The worker runs an Integrity Check every day** and notifies every administrator when it finds a problem.
-- **Account changes need the admin's Security PIN** (create, edit, deactivate, reactivate) and are recorded in the system audit log, as are refused document actions. An account change that cannot be recorded is undone. `DELETE /users/{id}` carries no PIN and is now refused.
+- **Account changes need the admin's Security PIN** (create, edit, deactivate, reactivate) and are recorded in the system audit log, as are refused document actions. An account change that cannot be recorded is undone, and one that cannot be sealed leaves no event. `DELETE /users/{id}` carries no PIN and is now refused.
 - **Submission and decline dates are checked** against the signed entries and restored by recovery. The account seal covers the display name.
 - **New installations are recorded as sealed** by `seed:prod`, so removing a document's seals counts as tampering from the start.
 

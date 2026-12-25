@@ -204,4 +204,19 @@ class UserDeactivationTest extends TestCase
         $this->assertSame(['staff', 'admin'], $updated[0]['data']['changes']['role']);
         $this->assertArrayNotHasKey('name', $updated[0]['data']['changes']);
     }
+
+    // An edit that is undone because the account cannot be sealed leaves no event behind (here: the migration was not run)
+    public function test_an_edit_that_cannot_be_sealed_is_not_recorded(): void
+    {
+        $cash = $this->fx['users']['cash.unit'];
+        $client = $this->admin();
+        $client->get('/users');
+        Database::getInstance()->query('ALTER TABLE users DROP COLUMN account_seal');
+
+        $client->post("/users/{$cash}/update", ['name' => 'Cash Unit Staff', 'email' => 'cash.unit', 'role' => 'admin', 'pin' => TestDatabase::PIN]);
+
+        $this->assertFalse(SystemAuditService::lookup('user_updated', ['target_user_id' => $cash])['found']);
+        $this->assertSame('staff', Database::getInstance()->query('SELECT role FROM users WHERE id = :id', [':id' => $cash])->fetchColumn());
+        $this->assertStringContainsString('An unexpected error occurred', $client->get('/users')['body']);
+    }
 }

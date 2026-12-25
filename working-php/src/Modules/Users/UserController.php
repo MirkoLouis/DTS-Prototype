@@ -211,6 +211,8 @@ class UserController
                         $changes[$field] = [$value, $after[$field]];
                     }
                 }
+                return $changes;
+            }, function (array $changes) use ($id) {
                 if ($changes !== []) {
                     SystemAuditService::recordOrFail('user_updated', ['target_user_id' => (int) $id, 'user_id' => (int) $_SESSION['user_id'], 'changes' => $changes]);
                 }

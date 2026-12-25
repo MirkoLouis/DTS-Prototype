@@ -3,6 +3,8 @@
 namespace Tests\Workflow;
 
 use App\Common\Database\Database;
+use App\Modules\System\SystemAuditService;
+use App\Modules\Users\UserCredentialService;
 use App\Modules\Users\UserService;
 use Tests\TestCase;
 
@@ -75,5 +77,34 @@ class UserServiceTest extends TestCase
         }
 
         $this->assertNull(Database::getInstance()->query('SELECT deactivated_at FROM users WHERE id = :id', [':id' => $cash])->fetchColumn());
+    }
+
+    // A change that is undone because the account cannot be sealed leaves no event behind (here: the migration was not run)
+    public function test_a_change_that_cannot_be_sealed_is_not_recorded(): void
+    {
+        $admin = $this->fx['users']['admin'];
+        $cash = $this->fx['users']['cash.unit'];
+        $personnel = $this->fx['users']['personnel.unit'];
+        (new UserService())->deactivate($personnel, $admin);
+        $recordedBefore = file_get_contents(SystemAuditService::path());
+        Database::getInstance()->query('ALTER TABLE users DROP COLUMN account_seal');
+
+        $changes = [
+            'deactivate' => fn () => (new UserService())->deactivate($cash, $admin),
+            'reactivate' => fn () => (new UserService())->reactivate($personnel, $admin),
+            'reset' => fn () => (new UserCredentialService())->reset($cash, UserCredentialService::TARGET_PIN, $admin),
+        ];
+        foreach ($changes as $name => $change) {
+            try {
+                $change();
+                $this->fail("{$name} succeeded without a seal.");
+            } catch (\PDOException $e) {
+                $this->assertStringContainsString('account_seal', $e->getMessage(), $name);
+            }
+            $this->assertSame($recordedBefore, file_get_contents(SystemAuditService::path()), $name);
+        }
+
+        $this->assertNull($this->deactivatedAt($cash));
+        $this->assertNotNull($this->deactivatedAt($personnel));
     }
 }
