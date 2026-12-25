@@ -17,8 +17,8 @@ try {
     $accept = in_array('--accept-missing', $argv, true);
     $job = new \App\Modules\Integrity\Jobs\ChainCheckpointJob();
 
-    // Name the documents, so they can be checked before all of them are accepted
-    $missing = $job->verifyLatest() ?? ['missing_heads' => 0, 'missing_document_ids' => []];
+    // Name every document, so they can be checked before all of them are accepted
+    $missing = $job->verifyLatest(null) ?? ['missing_heads' => 0, 'missing_document_ids' => []];
     if ($missing['missing_heads'] > 0) {
         echo "Documents with missing log entries: {$missing['missing_heads']}" . ($accept ? ' (accepted now)' : '') . "\n"
             . '  ids: ' . implode(', ', $missing['missing_document_ids']) . "\n";

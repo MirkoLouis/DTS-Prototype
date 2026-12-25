@@ -138,9 +138,12 @@ $cleanup = function () use (&$cleanupDone, &$results, &$runError, &$metrics, $pd
 
     // Ignore further interrupts, kill any worker still running, delete, then ALWAYS settle and re-sweep (LiveRunCleanup::finish)
     $deleted = 0;
+    // The ids the workers reported, until the cleanup says which documents it really deleted
+    $deletedIds = $collected;
     try {
         $outcome = LiveRunCleanup::finish($pdo, $runId, $collected, $maxIdBefore, fn(): int => Barrier::killActive(2.0));
         $deleted = $outcome['deleted'];
+        $deletedIds = $outcome['deleted_ids'];
         $remaining = $outcome['remaining'];
         if ($outcome['killed'] > 0) {
             fwrite(STDERR, "Killed {$outcome['killed']} worker(s) that were still running when cleanup began.\n");
@@ -158,7 +161,7 @@ $cleanup = function () use (&$cleanupDone, &$results, &$runError, &$metrics, $pd
     }
 
     // The chain-head journal, and a checkpoint written during the run, still hold the heads of the deleted documents
-    echo 'Document ids of this run: ' . ($collected === [] ? 'none' : implode(', ', $collected)) . "\n";
+    echo 'Document ids of this run: ' . ($deletedIds === [] ? 'none' : implode(', ', $deletedIds)) . "\n";
     fwrite(STDERR, "The next integrity audit reports the deleted run documents' log entries as missing.\n"
         . "1. php scripts/create-checkpoint.php                    lists every document with missing entries\n"
         . "2. Compare that list with the ids of this run above. Any other id needs investigating first.\n"

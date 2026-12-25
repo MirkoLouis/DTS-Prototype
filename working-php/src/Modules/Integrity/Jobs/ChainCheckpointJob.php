@@ -298,9 +298,10 @@ class ChainCheckpointJob
     /**
      * Verify the newest checkpoint and the entries journaled since it against the current chains.
      *
+     * @param int|null $maxIds how many document ids to list (missing_heads always counts all), or null for every one
      * @return array|null null when no checkpoint exists yet and no journaled entry is missing
      */
-    public function verifyLatest(): ?array
+    public function verifyLatest(?int $maxIds = self::MAX_LISTED_IDS): ?array
     {
         ChainHeadJournal::flush();
         $journalEntries = ChainHeadJournal::read()['entries'];
@@ -314,7 +315,7 @@ class ChainCheckpointJob
                 'document_count' => 0,
                 'file_intact' => true,
                 'missing_heads' => count($missing),
-                'missing_document_ids' => array_slice(array_keys($missing), 0, self::MAX_LISTED_IDS),
+                'missing_document_ids' => array_slice(array_keys($missing), 0, $maxIds),
             ];
         }
         $checkpoint = json_decode((string) file_get_contents($path), true);
@@ -339,7 +340,7 @@ class ChainCheckpointJob
         }
         $missing = self::firstByDocument(self::missingHeads($recorded));
         $result['missing_heads'] = count($missing);
-        $result['missing_document_ids'] = array_slice(array_keys($missing), 0, self::MAX_LISTED_IDS);
+        $result['missing_document_ids'] = array_slice(array_keys($missing), 0, $maxIds);
 
         return $result;
     }

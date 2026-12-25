@@ -140,7 +140,7 @@ class LiveRunCleanupTest extends TestCase
         try {
             // A worker killed mid-POST: the server commits its row while cleanup is waiting
             $straggler = null;
-            $result = LiveRunCleanup::finish($pdo, self::RUN_ID, [$reported], $before, null, function (float $s) use (&$straggler): void {
+            $result = LiveRunCleanup::finish($pdo, self::RUN_ID, [$reported, $unrelated], $before, null, function (float $s) use (&$straggler): void {
                 $this->assertSame(3.0, $s);
                 $straggler = Fixtures::submit(['title' => 'CONC-LIVE-' . self::RUN_ID . '-1'])['id'];
             });
@@ -150,7 +150,8 @@ class LiveRunCleanupTest extends TestCase
             pcntl_signal(SIGTERM, SIG_DFL);
         }
 
-        $this->assertSame(['deleted' => 2, 'remaining' => 0, 'killed' => 0], $result);
+        // The straggler's worker never reported its id, but the list of deleted documents names it; the unrelated id is left out
+        $this->assertSame(['deleted' => 2, 'deleted_ids' => [$reported, $straggler], 'remaining' => 0, 'killed' => 0], $result);
         $this->assertFalse($this->documentExists($reported));
         $this->assertFalse($this->documentExists($straggler));
         $this->assertTrue($this->documentExists($unrelated));

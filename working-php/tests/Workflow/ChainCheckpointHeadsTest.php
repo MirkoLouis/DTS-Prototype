@@ -255,4 +255,25 @@ class ChainCheckpointHeadsTest extends TestCase
         }
         $this->assertSame(0, $status['exitcode']);
     }
+
+    /**
+     * The command line names every document it would accept, also beyond the 1,000 the stored results hold.
+     */
+    public function test_the_script_lists_every_missing_document(): void
+    {
+        $lines = '';
+        for ($id = 1; $id <= 1001; $id++) {
+            $lines .= json_encode(['ts' => date('c'), 'document_id' => $id, 'hash' => str_repeat('a', 64)]) . "\n";
+        }
+        file_put_contents(ChainHeadJournal::path(), $lines);
+        $this->assertCount(1000, (new ChainCheckpointJob())->verifyLatest()['missing_document_ids']);
+
+        $process = proc_open([PHP_BINARY, BASE_PATH . '/scripts/create-checkpoint.php'], [1 => ['pipe', 'w']], $pipes, BASE_PATH, array_merge(getenv(), ['APP_ENV' => 'testing']));
+        $output = (string) stream_get_contents($pipes[1]);
+        $this->assertSame(0, proc_close($process), $output);
+
+        $this->assertStringContainsString('missing log entries: 1001', $output);
+        $this->assertSame(1, preg_match('/ids: ([\d, ]+)/', $output, $match));
+        $this->assertSame(range(1, 1001), array_map('intval', explode(', ', trim($match[1]))));
+    }
 }

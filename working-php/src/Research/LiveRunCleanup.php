@@ -87,7 +87,7 @@ class LiveRunCleanup
      * @param list<int> $collectedIds ids the workers reported
      * @param callable|null $stopWorkers fn(): int, returns how many workers it killed
      * @param callable|null $sleep fn(float $seconds): void, injectable for tests
-     * @return array{deleted:int, remaining:int, killed:int}
+     * @return array{deleted:int, deleted_ids:list<int>, remaining:int, killed:int}
      */
     public static function finish(PDO $pdo, string $runId, array $collectedIds, int $maxIdBefore, ?callable $stopWorkers = null, ?callable $sleep = null, float $settleSeconds = 3.0): array
     {
@@ -99,20 +99,44 @@ class LiveRunCleanup
         $killed = $stopWorkers ? (int) $stopWorkers() : 0;
 
         // First pass: everything reported or already visible
-        $deleted = self::delete($pdo, $runId, array_values(array_unique(array_merge(
+        $firstPass = array_values(array_unique(array_merge(
             self::normalizeIds($collectedIds),
             self::findRunDocumentIds($pdo, $runId, $maxIdBefore)
-        ))));
+        )));
+        $deleted = self::delete($pdo, $runId, $firstPass);
 
         // Second pass after the settle delay, for submissions the server committed after the first pass
         ($sleep ?? fn(float $s) => usleep((int) ($s * 1_000_000)))($settleSeconds);
-        $deleted += self::delete($pdo, $runId, self::findRunDocumentIds($pdo, $runId, $maxIdBefore));
+        $secondPass = self::findRunDocumentIds($pdo, $runId, $maxIdBefore);
+        $deleted += self::delete($pdo, $runId, $secondPass);
+
+        // A reported id that is not one of this run's documents was not deleted, so it is not listed
+        $candidates = array_values(array_unique(array_merge($firstPass, $secondPass)));
+        sort($candidates);
 
         return [
             'deleted' => $deleted,
+            'deleted_ids' => array_values(array_diff($candidates, self::existingIds($pdo, $candidates))),
             'remaining' => count(self::findRunDocumentIds($pdo, $runId, $maxIdBefore)),
             'killed' => $killed,
         ];
+    }
+
+    /**
+     * Which of the given document ids are still in the database.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    private static function existingIds(PDO $pdo, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $statement = $pdo->prepare('SELECT id FROM documents WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $statement->execute($ids);
+
+        return array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
     }
 
     /**
