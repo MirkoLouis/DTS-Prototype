@@ -121,6 +121,22 @@ class AccountSealService
     }
 
     /**
+     * Whether a backup was made before this database's accounts were first sealed, so its missing seals are expected.
+     *
+     * @param array|null $manifest the backup's manifest; null for a backup from before manifests, which is older than the seals
+     */
+    public static function predatesSealing(?array $manifest): bool
+    {
+        $sealed = SystemAuditService::lookup(self::SEALED_EVENT, ['database' => self::databaseName()]);
+        if (!IntegrityKey::isConfigured() || !$sealed['verified'] || !$sealed['found']) {
+            return false;
+        }
+        $madeAt = $manifest === null ? 0 : strtotime((string) ($manifest['created_at'] ?? ''));
+
+        return $madeAt !== false && $madeAt < strtotime((string) $sealed['ts']);
+    }
+
+    /**
      * The accounts and key periods that fail their seal, for the Integrity Check and the script.
      *
      * @return array{enforced: bool, accounts: string[], keys: string[]} usernames; both lists are empty while nothing is enforced
