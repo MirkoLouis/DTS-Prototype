@@ -65,7 +65,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:key-cache-invalidation` | Entries signed after a key reset verify within the same long-lived process. |
 | `test:core-module-structure` | Module structure guard: old classes removed, log format v2 byte-identical, tampered documents frozen. |
 | `test:integrity-key` | The shared integrity-key helper accepts only base64 of exactly 32 bytes; the test override is ignored outside the testing environment. |
-| `test:chain-seal` | Entry seals and chain seals: the sealed fields and their normalization, every workflow action leaves valid seals, the automatic freeze keeps the mismatch, unfreeze and auto-resolve re-seal, unfreeze refuses changed content, recovery never rolls back (it refuses when the newest entry fails), unsealed documents are refused and not frozen. |
+| `test:chain-seal` | Entry seals and chain seals: the sealed fields and their normalization, every workflow action leaves valid seals, the automatic freeze keeps the mismatch, unfreeze and auto-resolve re-seal, unfreeze refuses changed content, recovery never rolls back (it refuses when the newest entry fails), unsealed documents are refused and not frozen, and on a sealed database a document without entries is frozen and reported. |
 | `test:seal-chains-script` | scripts/seal-chains.php seals existing data once after verifying each chain (refusing chains that do not verify), never seals a missing seal on an already sealed database or overwrites a seal without an explicit flag and the database name, and refuses without a key or against another database. |
 | `test:missing-integrity-key` | Without APP_INTEGRITY_KEY the worker does not start, the integrity check reports "seal not configured", and the pre-action check refuses the action without freezing. |
 
@@ -94,7 +94,7 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | :--- | :--- |
 | `test:frontend-attack` | CSRF, stored XSS, forged routes, wrong-department scans and staff reaching admin routes are refused. |
 | `test:sql-injection` | SQL injection payloads in every input have no effect. |
-| `test:account-seal` | Once the accounts are sealed, a role, credential or signing key written with SQL is refused and reported; changes by the application stay valid. |
+| `test:account-seal` | Once the accounts are sealed, a role, credential or signing key written with SQL is refused and reported; changes by the application stay valid. A changed key does not freeze the documents it signed, and an entry that would not verify is never written. |
 | `test:pin-token` | Signing tokens are useless in another session, after tampering or after expiry; a wrong PIN writes nothing. |
 | `test:document-visibility` | Document and hash-chain pages honour DocumentPolicy::view. |
 

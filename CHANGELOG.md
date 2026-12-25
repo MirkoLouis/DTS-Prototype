@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026-12-25
+
+**Version:** 2.7.27
+
+### Security
+- **A document without log entries counts as tampered** on a sealed database. Someone with write access to the database could invent a document, or empty and edit a real one, and an officer could still act on it.
+- **Restoring a backup no longer seals an account whose seal was removed.** Missing account seals are filled in only when the backup was made before the accounts were first sealed. Otherwise the restore names the accounts.
+- **An older entry without its seal stops the document** before the next action. Only the Integrity Check noticed it before.
+
+### Fixed
+- **An entry that would never verify is not written.** After a clock correction or a PIN reset during an action, a valid document froze and could not be recovered.
+- **A changed signing key no longer freezes the documents it signed.** Actions on them are refused until the key is back.
+- **The Integrity Check reads documents and their entries from one snapshot**, so an action finished during the check is not reported as a mismatch.
+
+### Tests
+- New cases in `AccountSealTest`, `ChainSealTest`, `RestoreBackupJobTest` and `UnfreezeStatusTest`.
+
 ## 2026-12-23
 
 **Version:** 2.7.26
