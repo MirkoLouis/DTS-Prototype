@@ -352,6 +352,50 @@ class ChainSealTest extends TestCase
         $this->assertFalse(ChainSealService::documentSealIsValid($row));
     }
 
+    // On a sealed database a document without entries was written, or emptied, with SQL: it is frozen and reported
+    public function test_document_without_logs_is_tampered_on_a_sealed_database(): void
+    {
+        $db = Database::getInstance();
+        $emptied = Fixtures::submit();
+        ChainSealService::sealExisting();
+        $db->query("UPDATE documents SET title = 'Forged', chain_seal = NULL WHERE id = :id", [':id' => $emptied['id']]);
+        $db->query('DELETE FROM document_logs WHERE document_id = :id', [':id' => $emptied['id']]);
+        $db->query("INSERT INTO documents (tracking_code, title, purpose_id, status, current_step, created_at, updated_at) VALUES ('INVENTED-1', 't', :p, 'ready_for_release', 1, NOW(), NOW())", [':p' => array_values($this->fx['purposes'])[0]]);
+        $invented = (int) $db->getConnection()->lastInsertId();
+
+        $results = \Tests\Support\IntegrityAudit::run($this->fx['users']['admin']);
+        $this->assertSame([$emptied['tracking_code'], 'INVENTED-1'], $results['invalid_chain_seal_tracking_codes']);
+        $this->assertSame(['INVENTED-1'], \App\Modules\Integrity\SealRecheck::failingChainSealCodes(['INVENTED-1']));
+
+        $service = new \App\Modules\Documents\DocumentWorkflowService();
+        $officer = Fixtures::user('records.unit');
+        $actions = [
+            $emptied['id'] => fn () => $service->finalizeIntake($emptied['id'], ['Cash Unit'], $officer, TestDatabase::PIN),
+            $invented => fn () => $service->releaseDocument($invented, $officer, TestDatabase::PIN),
+        ];
+        foreach ($actions as $id => $action) {
+            $message = 'accepted';
+            try {
+                $action();
+            } catch (\Exception $e) {
+                $message = $e->getMessage();
+            }
+            $this->assertStringContainsString('failed integrity check', $message);
+            $this->assertSame('frozen', $this->doc($id)['status']);
+        }
+    }
+
+    // An older entry whose seal was removed stops the document, even when nothing else about it shows the edit
+    public function test_an_older_entry_without_its_seal_stops_the_document(): void
+    {
+        $doc = Fixtures::submit();
+        Fixtures::advanceTo($doc['id'], 'processing');
+        $older = $this->logs($doc['id'])[1]['id'];
+        Database::getInstance()->query("UPDATE document_logs SET document_snapshot = JSON_SET(document_snapshot, '$.current_step', 9), seal = NULL WHERE id = :id", [':id' => $older]);
+
+        $this->assertFalse(PreActionIntegrityService::passes($this->doc($doc['id'])));
+    }
+
     // A document whose logs were all deleted but that still has a chain seal fails the pre-action check itself
     public function test_pre_action_check_fails_for_a_sealed_document_without_logs(): void
     {

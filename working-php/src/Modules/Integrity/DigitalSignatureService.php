@@ -169,6 +169,24 @@ class DigitalSignatureService
     }
 
     /**
+     * Whether a signature that was just made will verify later: the clock and the user's key periods must agree.
+     *
+     * The rows are read as they are now and stay locked until the caller's transaction ends, so a PIN reset cannot slip in
+     * between. users is locked first, the order AccountSealService::change() uses.
+     */
+    public static function newSignatureVerifies(?int $userId, string $createdAt, string $message, string $signature): bool
+    {
+        if ($userId !== null) {
+            $db = Database::getInstance();
+            $db->query('SELECT id FROM users WHERE id = :id FOR SHARE', [':id' => $userId])->fetch();
+            $periods = $db->query('SELECT * FROM user_public_key_histories WHERE user_id = :uid ORDER BY activated_at DESC, id DESC FOR SHARE', [':uid' => $userId])->fetchAll();
+            self::$keyHistoryCache[$userId] = array_filter($periods, AccountSealService::keyPeriodIsTrusted(...));
+        }
+
+        return self::verifySignature($userId, $createdAt, $message, $signature)['valid'];
+    }
+
+    /**
      * Verify a stored signature against the signer's key (server key when userId is null).
      *
      * @return array{valid: bool, key_source: string}
