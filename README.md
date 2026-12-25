@@ -21,7 +21,7 @@
 
 ## About
 
-The DTS replaces the paper routing slip at the DepEd Division of Iligan City. A guest submits a document at the kiosk and gets a QR tracking slip, the Records Unit routes it, each department receives and signs off its step, and Records releases it. Every action is signed with the user's Ed25519 key and appended to a SHA-256 hash chain, so an edit made straight in the database is caught and the document is frozen. It is our thesis project. The active code is in `working-php/` (plain PHP 8.3, no framework); `backup-laravel/` holds the first Laravel 12 build for reference.
+The DTS replaces the paper routing slip at the DepEd Division of Iligan City. A guest submits a document at the kiosk and gets a QR tracking slip, the Records Unit routes it, each department receives and signs off its step, and Records releases it. Every step is signed and appended to the document's SHA-256 hash chain: staff sign with their own Ed25519 key, and the server signs guest submissions and automatic steps. An edit to a document's title, submitter, route or status made straight in the database is caught before the next action, and the document is frozen. It is our thesis project. The active code is in `working-php/` (plain PHP 8.3, no framework); `backup-laravel/` holds the first Laravel 12 build for reference.
 
 ## Screenshots
 
@@ -65,9 +65,9 @@ The DTS replaces the paper routing slip at the DepEd Division of Iligan City. A 
 
 - Guests submit a document and get a printable slip with a QR code to track it.
 - Records officers build each document's route, with suggestions learned from past routes.
-- Departments receive, complete or decline their step, signing each action with a Security PIN.
+- Departments receive and complete their step, signing each action with a Security PIN. Records officers and admins can decline a document before it is routed.
 - Anyone with the tracking code sees where a document is and who holds it.
-- An edited log entry, signature or document status is detected before the next action, and the document is frozen.
+- An edited title, submitter, route, status or log entry is detected before the next action, and the document is frozen. A daily Integrity Check covers every document and notifies the admins when it finds a problem.
 - Admins get turnaround statistics, Excel and PDF reports, backups and an integrity check.
 - Light and dark themes, keyboard and screen-reader support.
 

@@ -3,6 +3,7 @@
 namespace Tests\Workflow;
 
 use App\Common\Database\Database;
+use App\Modules\Integrity\ChainVerificationService;
 use App\Modules\Integrity\DigitalSignatureService;
 use App\Modules\Documents\TrackingCodeUtil;
 use App\Modules\Integrity\Jobs\IntegrityCheckJob;
@@ -59,6 +60,30 @@ class SeederDuplicateRetryTest extends TestCase
         $stats = \App\Modules\Integrity\ChainSealService::sealExisting();
         $this->assertSame([], $stats['refused']);
         $this->assertSame(20, $stats['documents_sealed']);
+    }
+
+    // Seeded documents agree with their own entries: the status follows from the last action, and nothing is dated in the future
+    public function test_fast_seed_documents_match_their_entries(): void
+    {
+        $cmd = 'APP_ENV=testing ' . escapeshellarg(PHP_BINARY) . ' '
+            . escapeshellarg(BASE_PATH . '/scripts/seeders/fast-seed.php') . ' 150 2>&1';
+        exec($cmd, $out, $exit);
+        $this->assertSame(0, $exit, implode("\n", $out));
+        $this->resetKeyCache();
+
+        $db = Database::getInstance();
+        $problems = [];
+        foreach ($db->query('SELECT * FROM documents')->fetchAll() as $document) {
+            $logs = $db->query('SELECT * FROM document_logs WHERE document_id = :id ORDER BY id', [':id' => $document['id']])->fetchAll();
+            $problem = ChainVerificationService::verifyChain($document, $logs, true);
+            if ($problem === null && !ChainVerificationService::datesMatch($document, $logs)) {
+                $problem = "created {$document['created_at']}, submitted {$logs[0]['created_at']}";
+            }
+            if ($problem !== null) {
+                $problems[$document['id']] = $problem;
+            }
+        }
+        $this->assertSame([], $problems);
     }
 
     // Outside app.env=testing neither the env var nor an explicitly set override may change generate()

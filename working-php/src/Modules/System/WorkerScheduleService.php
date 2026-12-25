@@ -27,7 +27,8 @@ class WorkerScheduleService
     {
         // Never run means due; otherwise due once the full interval has passed
         $last = $this->lastRun($task);
-        return $last === null || $now - $last >= $intervalSeconds;
+        // A last run in the future (a clock correction, or an edited row) must not postpone the task
+        return $last === null || $last > $now || $now - $last >= $intervalSeconds;
     }
 
     /**

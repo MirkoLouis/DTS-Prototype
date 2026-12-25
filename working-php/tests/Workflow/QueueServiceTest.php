@@ -2,6 +2,11 @@
 
 namespace Tests\Workflow;
 
+use App\Modules\Integrity\SealableList;
+use App\Modules\Integrity\ReviewList;
+use App\Modules\Analytics\Jobs\GenerateReportJob;
+use Tests\Support\SleepJob;
+use App\Modules\Integrity\Jobs\SealUnsealedJob;
 use App\Common\Database\Database;
 use App\Modules\System\QueueService;
 use Tests\TestCase;
@@ -163,11 +168,13 @@ class QueueServiceTest extends TestCase
     {
         $queue = new QueueService();
 
-        $id = $queue->dispatch(QueueService::class, ['check-1', 7]);
+        $id = $queue->dispatch(SleepJob::class, [3, false]);
 
         $job = Database::getInstance()->query('SELECT * FROM jobs WHERE id = :id', [':id' => $id])->fetch();
         $this->assertSame('default', $job['queue']);
-        $this->assertSame(['class' => QueueService::class, 'data' => ['check-1', 7]], json_decode($job['payload'], true));
+        $payload = json_decode($job['payload'], true);
+        $this->assertSame([SleepJob::class, [3, false]], [$payload['class'], $payload['data']]);
+        $this->assertInstanceOf(SleepJob::class, $queue->openJob($job));
         $this->assertNull($job['reserved_at']);
         $this->assertSame(0, (int) $job['attempts']);
         $this->assertSame($id, (int) $queue->nextPending()['id']);
@@ -178,5 +185,122 @@ class QueueServiceTest extends TestCase
     {
         $this->expectException(\InvalidArgumentException::class);
         (new QueueService())->dispatch('App\\NoSuchJob');
+    }
+
+    // A class of the application that is not a job is refused too
+    public function test_dispatch_refuses_a_class_that_is_not_a_job(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        (new QueueService())->dispatch(QueueService::class);
+    }
+
+    // The message openJob() refuses a payload with
+    private function refusal(array $payload): string
+    {
+        try {
+            (new QueueService())->openJob(['payload' => json_encode($payload)]);
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+        $this->fail('The job was accepted.');
+    }
+
+    // The payload of a job queued by the application
+    private function queuedPayload(): array
+    {
+        $id = (new QueueService())->dispatch(SleepJob::class, [0]);
+
+        return json_decode(Database::getInstance()->query('SELECT payload FROM jobs WHERE id = :id', [':id' => $id])->fetchColumn(), true);
+    }
+
+    // A row written straight into the jobs table, or a queued job whose class or arguments were edited, never runs
+    public function test_an_unsigned_or_edited_job_is_refused(): void
+    {
+        $payload = $this->queuedPayload();
+
+        $this->assertStringContainsString('signature', $this->refusal(['class' => SleepJob::class, 'data' => [0]]));
+        $this->assertStringContainsString('signature', $this->refusal(['data' => [5]] + $payload));
+        $this->assertStringContainsString('signature', $this->refusal(['class' => SealUnsealedJob::class] + $payload));
+        $this->assertStringContainsString('signature', $this->refusal(['queued_at' => time() + 60] + $payload));
+    }
+
+    // A copy of a job that has run is refused, although its signature verifies
+    public function test_a_job_runs_only_once(): void
+    {
+        $payload = $this->queuedPayload();
+
+        $this->assertInstanceOf(SleepJob::class, (new QueueService())->openJob(['payload' => json_encode($payload)]));
+        $this->assertStringContainsString('already run', $this->refusal($payload));
+    }
+
+    // A signed job kept back for more than a day is refused
+    public function test_an_old_job_is_refused(): void
+    {
+        $job = ['class' => SleepJob::class, 'data' => [0], 'queued_at' => time() - QueueService::MAX_JOB_AGE_SECONDS - 1, 'nonce' => 'old'];
+        $job['mac'] = (new \ReflectionMethod(QueueService::class, 'jobMac'))->invoke(null, $job);
+
+        $this->assertStringContainsString('more than a day', $this->refusal($job));
+    }
+
+    // Queue a job, make it too old, and let the queue refuse it
+    private function refuseAsExpired(string $class, array $data): void
+    {
+        $job = ['class' => $class, 'data' => $data, 'queued_at' => time() - QueueService::MAX_JOB_AGE_SECONDS - 1, 'nonce' => bin2hex(random_bytes(8))];
+        $job['mac'] = (new \ReflectionMethod(QueueService::class, 'jobMac'))->invoke(null, $job);
+        $this->assertStringContainsString('more than a day', $this->refusal($job));
+    }
+
+    // A report its owner cancelled stays cancelled when its job expires, without a notification
+    public function test_an_expired_cancelled_report_stays_cancelled(): void
+    {
+        $db = Database::getInstance();
+        $user = $this->fx['users']['records.unit'];
+        $db->query("INSERT INTO report_jobs (id, user_id, status) VALUES ('report-3', :u, 'cancelled')", [':u' => $user]);
+
+        $this->refuseAsExpired(GenerateReportJob::class, ['report-3', $user, []]);
+
+        $this->assertSame('cancelled', $db->query("SELECT status FROM report_jobs WHERE id = 'report-3'")->fetchColumn());
+        $this->assertSame(0, (int) $db->query('SELECT COUNT(*) FROM notifications WHERE user_id = :u', [':u' => $user])->fetchColumn());
+    }
+
+    // An expired report is marked failed and its requester is told, so the page stops waiting
+    public function test_an_expired_report_is_marked_failed(): void
+    {
+        $db = Database::getInstance();
+        $user = $this->fx['users']['records.unit'];
+        $db->query("INSERT INTO report_jobs (id, user_id, status) VALUES ('report-1', :u, 'queued')", [':u' => $user]);
+
+        $this->refuseAsExpired(GenerateReportJob::class, ['report-1', $user, []]);
+
+        $this->assertSame('failed', $db->query("SELECT status FROM report_jobs WHERE id = 'report-1'")->fetchColumn());
+        $this->assertSame(1, (int) $db->query('SELECT COUNT(*) FROM notifications WHERE user_id = :u', [':u' => $user])->fetchColumn());
+    }
+
+    // Expired sealing jobs give their documents back to the lists
+    public function test_expired_sealing_jobs_release_their_documents(): void
+    {
+        $admin = $this->fx['users']['admin'];
+        SealableList::write('check-1', [5], []);
+        SealableList::queue('check-1');
+        ReviewList::write('check-1', [[7, 'DEPED-7', 'reason']]);
+        ReviewList::markPending('check-1', [7]);
+
+        $this->refuseAsExpired(SealUnsealedJob::class, ['check-1', $admin]);
+        $this->refuseAsExpired(SealUnsealedJob::class, ['check-1', $admin, SealUnsealedJob::MODE_REVIEW, [7]]);
+
+        $this->assertFalse(SealableList::current('check-1')['queued']);
+        $this->assertCount(1, ReviewList::visible('check-1'));
+    }
+
+    // A forged row never reaches the job, not even its expiry
+    public function test_an_unsigned_expired_job_changes_nothing(): void
+    {
+        $db = Database::getInstance();
+        $user = $this->fx['users']['records.unit'];
+        $db->query("INSERT INTO report_jobs (id, user_id, status) VALUES ('report-2', :u, 'queued')", [':u' => $user]);
+
+        $this->refusal(['class' => GenerateReportJob::class, 'data' => ['report-2', $user, []], 'queued_at' => 1, 'nonce' => 'x', 'mac' => str_repeat('0', 64)]);
+
+        $this->assertSame('queued', $db->query("SELECT status FROM report_jobs WHERE id = 'report-2'")->fetchColumn());
     }
 }

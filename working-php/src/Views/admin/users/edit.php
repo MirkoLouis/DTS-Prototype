@@ -17,7 +17,8 @@
 
         <div class="bg-white dark:bg-gray-800 overflow-hidden shadow-sm sm:rounded-lg">
             <div class="p-6 text-gray-900 dark:text-gray-100">
-                <form action="/users/<?= $user['id'] ?>/update" method="POST">
+                <form action="/users/<?= $user['id'] ?>/update" method="POST" class="sign-action" data-message="Enter your Security PIN to save this account.">
+                    <input type="hidden" name="pin" class="sign-pin-input">
                     <input type="hidden" name="csrf_token" value="<?= $_SESSION['csrf_token'] ?? '' ?>">
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         
@@ -63,6 +64,7 @@
         </div>
     </div>
 </div>
+<?php require BASE_PATH . '/src/Views/partials/signing-modal.php'; ?>
 <?php $content = ob_get_clean(); ?>
 
 <?php require BASE_PATH . '/src/Views/layouts/app.php'; ?>

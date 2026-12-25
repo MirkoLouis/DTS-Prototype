@@ -790,6 +790,7 @@ async function seed() {
         console.log('🔒 Resetting all digital signatures for first-time login...');
         await connection.query("UPDATE user_public_key_histories SET activated_at = '2020-01-01 00:00:00', deactivated_at = NOW(), updated_at = NOW() WHERE deactivated_at IS NULL");
         await connection.query("UPDATE users SET public_key = NULL, private_key = NULL, security_key_set_at = NULL");
+        execSync(`php "${path.join(__dirname, 'finish-seeding.php')}"`, { stdio: 'inherit' });
 
         const endTime = Date.now();
         const elapsedSeconds = Math.floor((endTime - startTime) / 1000);

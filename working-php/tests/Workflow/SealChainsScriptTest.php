@@ -5,6 +5,7 @@ namespace Tests\Workflow;
 use App\Common\Database\Database;
 use App\Common\Security\IntegrityKey;
 use App\Modules\Integrity\ChainSealService;
+use App\Modules\System\SystemAuditService;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\Fixtures;
 use Tests\Support\IntegrityAudit;
@@ -54,6 +55,28 @@ class SealChainsScriptTest extends TestCase
             $db->query('SELECT id, seal FROM document_logs ORDER BY id')->fetchAll(),
             $db->query('SELECT id, chain_seal FROM documents ORDER BY id')->fetchAll(),
         ];
+    }
+
+    // Without its record in the audit log a removed seal would not count as tampering, so the script must not report success
+    public function test_a_first_sealing_that_cannot_be_recorded_fails(): void
+    {
+        $this->unsealedDocuments();
+        @unlink(SystemAuditService::path());
+        // A directory where the log file should be makes every write fail
+        mkdir(SystemAuditService::path(), 0777, true);
+        try {
+            [$exitCode, $stdout] = $this->runScript();
+        } finally {
+            rmdir(SystemAuditService::path());
+        }
+
+        $this->assertNotSame(0, $exitCode);
+        $this->assertStringNotContainsString('Done.', $stdout);
+        $this->assertFalse(ChainSealService::databaseIsSealed());
+
+        // Running it again after the problem is fixed records the sealing
+        $this->assertSame(0, $this->runScript()[0]);
+        $this->assertTrue(ChainSealService::databaseIsSealed());
     }
 
     // Unsealed data gets sealed, the counts are printed, and the integrity check then reports every seal valid
@@ -130,7 +153,7 @@ class SealChainsScriptTest extends TestCase
         $documents = $this->unsealedDocuments();
         $this->runScript();
         $db = Database::getInstance();
-        $db->query("UPDATE documents SET status = 'processing' WHERE id = :id", [':id' => $documents[0]['id']]);
+        $db->query("UPDATE documents SET chain_seal = :seal WHERE id = :id", [':seal' => str_repeat('0', 64), ':id' => $documents[0]['id']]);
         $before = $this->sealState();
 
         // The flag alone refuses and changes nothing
@@ -139,11 +162,24 @@ class SealChainsScriptTest extends TestCase
         $this->assertStringContainsString('naming the database', $stderr);
         $this->assertSame($before, $this->sealState());
 
-        // The flag with the configured database name overwrites (and so accepts the edit as the new truth)
+        // The flag with the configured database name overwrites
         [$exit, $stdout, $stderr] = $this->runScript(['--overwrite-existing-seals', '--database=' . \App\Common\Config\Config::get('database', 'dbname')]);
         $this->assertSame(0, $exit, $stdout . $stderr);
         $this->assertStringContainsString('WARNING', $stderr);
         $this->assertTrue(ChainSealService::documentSealIsValid($db->query('SELECT * FROM documents WHERE id = :id', [':id' => $documents[0]['id']])->fetch()));
+    }
+
+    // Overwriting does not accept a status that the signed entries contradict
+    public function test_overwrite_refuses_an_edited_status(): void
+    {
+        $documents = $this->unsealedDocuments();
+        $this->runScript();
+        Database::getInstance()->query("UPDATE documents SET status = 'processing' WHERE id = :id", [':id' => $documents[0]['id']]);
+
+        [$exit, $stdout] = $this->runScript(['--overwrite-existing-seals', '--database=' . \App\Common\Config\Config::get('database', 'dbname')]);
+
+        $this->assertSame(2, $exit);
+        $this->assertStringContainsString("REFUSED DOCUMENT {$documents[0]['tracking_code']}: the document's status is processing", $stdout);
     }
 
     // Chains that do not fully verify are refused and reported by tracking code and reason; the others are sealed

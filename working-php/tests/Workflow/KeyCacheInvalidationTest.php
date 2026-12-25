@@ -59,14 +59,17 @@ class KeyCacheInvalidationTest extends TestCase
         // Fill the cache with the original key history
         $old = $this->signedLogs('Before reset');
         $this->assertTrue($this->allValid($old));
+        $cache = new \ReflectionProperty(DigitalSignatureService::class, 'keyHistoryCache');
+        $stale = $cache->getValue();
 
         // Reset the key WITHOUT clearing the cache
         sleep(2);
         $this->resetSignature($cashId, TestDatabase::PIN, false);
         sleep(2);
 
-        // The new entry resolves to the stale (old) key and fails
+        // The new entry resolves to the stale (old) key and fails (the pre-action check reads fresh keys, so the stale ones are put back)
         $this->signedLogs('After reset');
+        $cache->setValue(null, $stale);
         $all = Database::getInstance()->query('SELECT * FROM document_logs WHERE user_id = :u ORDER BY id', [':u' => $cashId])->fetchAll();
         $newest = end($all);
         $this->assertFalse($this->verifyRow($newest), 'A stale key cache must report the new entry as invalid.');

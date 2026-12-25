@@ -2,6 +2,9 @@
 
 namespace Tests\Workflow;
 
+use Tests\Support\TestDatabase;
+use App\Modules\Integrity\ChainVerificationService;
+use App\Modules\Documents\DocumentWorkflowService;
 use App\Common\Config\Config;
 use App\Common\Database\Database;
 use App\Common\Security\IntegrityKey;
@@ -376,5 +379,50 @@ class SealUnsealedJobTest extends TestCase
 
         $this->assertSame([$logId], SealRecheck::failingEntrySealIds([$logId]));
         $this->assertSame([$document['tracking_code']], SealRecheck::failingChainSealCodes([$document['tracking_code']]));
+    }
+
+    /**
+     * A document whose status, step or release date was edited before its seals were removed is refused, not sealed.
+     */
+    public function test_an_edited_workflow_state_is_not_sealed(): void
+    {
+        $db = Database::getInstance();
+        foreach (["status = 'completed'", 'current_step = 9', 'released_at = NOW()'] as $edit) {
+            $document = Fixtures::submit();
+            Fixtures::advanceTo($document['id'], 'processing');
+            $db->query("UPDATE documents SET {$edit}, chain_seal = NULL WHERE id = :id", [':id' => $document['id']]);
+            $db->query('UPDATE document_logs SET seal = NULL WHERE document_id = :id', [':id' => $document['id']]);
+
+            $row = $db->query('SELECT * FROM documents WHERE id = :id', [':id' => $document['id']])->fetch();
+            $logs = $db->query('SELECT * FROM document_logs WHERE document_id = :id ORDER BY id', [':id' => $document['id']])->fetchAll();
+            $this->assertNotNull(ChainVerificationService::verifyChain($row, $logs, true), $edit);
+
+            $stats = ChainSealService::sealIf([$document['id']], fn () => true);
+            $this->assertSame([0, 1], [$stats['documents_sealed'], count($stats['refused'])], $edit);
+        }
+    }
+
+    /**
+     * A frozen document matches its entries too, whoever froze it, and so does an unfrozen one.
+     */
+    public function test_frozen_and_unfrozen_documents_verify(): void
+    {
+        $service = new DocumentWorkflowService();
+        $document = Fixtures::submit();
+        Fixtures::advanceTo($document['id'], 'processing');
+        $problem = function () use ($document): ?string {
+            $db = Database::getInstance();
+
+            return ChainVerificationService::verifyChain(
+                $db->query('SELECT * FROM documents WHERE id = :id', [':id' => $document['id']])->fetch(),
+                $db->query('SELECT * FROM document_logs WHERE document_id = :id ORDER BY id', [':id' => $document['id']])->fetchAll(),
+                true
+            );
+        };
+
+        $service->freezeDocument($document['tracking_code'], Fixtures::user('admin'), TestDatabase::PIN);
+        $this->assertNull($problem());
+        $service->unfreezeDocument($document['tracking_code'], Fixtures::user('admin'), TestDatabase::PIN);
+        $this->assertNull($problem());
     }
 }

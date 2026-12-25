@@ -139,7 +139,8 @@ class DigitalSignatureService
     /**
      * Resolve the public key a user had active at a given log timestamp.
      *
-     * When key periods overlap, the most recently activated key wins.
+     * When key periods overlap, the most recently activated key wins. A period planted straight in the database fails its
+     * seal and is left out (AccountSealService).
      */
     public static function publicKeyAt(int $userId, string $createdAt): ?string
     {
@@ -147,10 +148,11 @@ class DigitalSignatureService
 
         // Load the user's key history once per process
         if (!array_key_exists($userId, self::$keyHistoryCache)) {
-            self::$keyHistoryCache[$userId] = $db->query(
-                "SELECT public_key, activated_at, deactivated_at FROM user_public_key_histories WHERE user_id = :uid ORDER BY activated_at DESC, id DESC",
+            $periods = $db->query(
+                "SELECT * FROM user_public_key_histories WHERE user_id = :uid ORDER BY activated_at DESC, id DESC",
                 ['uid' => $userId]
             )->fetchAll();
+            self::$keyHistoryCache[$userId] = array_filter($periods, AccountSealService::keyPeriodIsTrusted(...));
         }
 
         // Pick the newest key whose activation period contains the log timestamp

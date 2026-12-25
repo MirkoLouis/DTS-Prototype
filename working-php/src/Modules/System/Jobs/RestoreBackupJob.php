@@ -10,6 +10,7 @@ use App\Common\Database\SqlScriptRunner;
 use App\Common\Security\IntegrityKey;
 use App\Modules\Notifications\NotificationService;
 use App\Modules\System\BackupService;
+use App\Modules\Integrity\AccountSealService;
 use App\Modules\Integrity\ChainSealService;
 use App\Modules\System\SystemAuditService;
 
@@ -101,7 +102,13 @@ class RestoreBackupJob
             : 'php scripts/seal-chains.php';
         // Restored chain seals on the old version (v1) are upgraded here, by the same code as --upgrade-chain-seals
         $seals = $this->upgradeRestoredChainSeals();
-        SystemAuditService::record('backup_restored', [
+        // Accounts in a backup from before the account seals would otherwise be locked out
+        if (IntegrityKey::isConfigured()) {
+            AccountSealService::sealAll(true);
+        }
+        // Without this record the next checkpoints report the entries the restore removed; the restore itself has happened
+        $recorded = true;
+        $record = [
             'file' => $this->fileName,
             'user_id' => $this->userId,
             'safety_backup' => $safetyBackup,
@@ -111,7 +118,13 @@ class RestoreBackupJob
             'logs_before' => $before['logs'],
             'logs_after' => $after['logs'],
         ] + ($notices !== [] ? ['migration_notices' => $notices] : []) + ($unsealed > 0 ? ['unsealed_documents' => $unsealed, 'sealing_required' => true, 'seal_command' => $sealCommand] : [])
-            + ($seals !== [] ? ['chain_seals_upgraded' => $seals['upgraded'], 'chain_seals_left_untouched' => $seals['left_untouched']] + ($seals['refused'] !== null ? ['chain_seal_upgrade_refused' => $seals['refused']] : []) : []));
+            + ($seals !== [] ? ['chain_seals_upgraded' => $seals['upgraded'], 'chain_seals_left_untouched' => $seals['left_untouched']] + ($seals['refused'] !== null ? ['chain_seal_upgrade_refused' => $seals['refused']] : []) : []);
+        try {
+            SystemAuditService::recordOrFail('backup_restored', $record);
+        } catch (\RuntimeException $e) {
+            $recorded = false;
+            error_log("Restore of {$this->fileName}: could not be recorded in the system audit log: " . $e->getMessage());
+        }
 
         $lost = max(0, $before['documents'] - $after['documents']);
         $this->notify(
@@ -121,9 +134,19 @@ class RestoreBackupJob
                 . ". The previous state was saved as {$safetyBackup}."
                 . ($notices !== [] ? ' Migration notice: ' . implode(' ', $notices) : '')
                 . ($unsealed > 0 ? " {$unsealed} restored document(s) are not sealed: actions on them are refused until an administrator seals them (run the Integrity Check, then seal them from its results on System Overview)." : '')
-                . $this->chainSealUpgradeMessage($seals),
-            $lost > 0 || $unsealed > 0 || $this->chainSealUpgradeNeedsReview($seals) || $notices !== [] ? 'warning' : 'success'
+                . $this->chainSealUpgradeMessage($seals)
+                . ($recorded ? '' : ' The restore could not be recorded in the system audit log, so the Integrity Check will report the entries it removed as missing until they are accepted (php scripts/create-checkpoint.php --accept-missing).'),
+            $lost > 0 || $unsealed > 0 || $this->chainSealUpgradeNeedsReview($seals) || $notices !== [] || !$recorded ? 'warning' : 'success'
         );
+    }
+
+    /**
+     * The job waited too long in the queue: nothing was replaced, and the requester is told.
+     */
+    public function expire(string $reason): void
+    {
+        $this->recordFailure($reason);
+        $this->notify('Backup restore not started', "{$this->fileName} was not restored: {$reason} Nothing was changed.", 'warning');
     }
 
     /**

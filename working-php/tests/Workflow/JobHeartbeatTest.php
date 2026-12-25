@@ -128,12 +128,7 @@ class JobHeartbeatTest extends TestCase
     // Queue a SleepJob, claim it, and start runner.php for it; returns [job id, runner handle]
     private function runJob(int $seconds, bool $fail): array
     {
-        $db = Database::getInstance();
-        $db->query(
-            "INSERT INTO jobs (queue, payload, attempts, available_at, created_at) VALUES ('default', :payload, 0, 0, 0)",
-            [':payload' => json_encode(['class' => \Tests\Support\SleepJob::class, 'data' => [$seconds, $fail]])]
-        );
-        $jobId = (int) $db->getConnection()->lastInsertId();
+        $jobId = (new QueueService())->dispatch(\Tests\Support\SleepJob::class, [$seconds, $fail]);
         (new QueueService())->claim($jobId, time() - 500);
 
         $runner = proc_open([PHP_BINARY, BASE_PATH . '/runner.php', (string) $jobId], [['file', '/dev/null', 'r'], ['file', '/dev/null', 'w'], ['file', '/dev/null', 'w']], $pipes);

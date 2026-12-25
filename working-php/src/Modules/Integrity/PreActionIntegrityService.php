@@ -17,8 +17,8 @@ class PreActionIntegrityService
     /**
      * Verify the current live state of a document against its last cryptographic log.
      *
-     * Compares the live document row against the state sealed in its most recent cryptographic log
-     * to detect unauthorized database tampering.
+     * Compares the live document row against the state sealed in its most recent cryptographic log, then verifies every
+     * entry of its chain, to detect unauthorized database tampering.
      */
     public static function passes(array $document): bool
     {
@@ -73,7 +73,16 @@ class PreActionIntegrityService
             throw $refusal;
         }
 
-        return $status === ChainSealService::SEAL_CURRENT;
+        if ($status !== ChainSealService::SEAL_CURRENT) {
+            return false;
+        }
+
+        // Every entry must verify, so an edited log text stops the document too. Keys may have changed since a long-running
+        // worker last read them
+        DigitalSignatureService::clearKeyCache();
+        $logs = $db->query('SELECT * FROM document_logs WHERE document_id = :id ORDER BY id', [':id' => $document['id']])->fetchAll();
+
+        return ChainVerificationService::entriesProblem($logs, true) === null;
     }
 
     /**
@@ -94,10 +103,15 @@ class PreActionIntegrityService
 
         $db = Database::getInstance();
 
-        // Freeze and bump the version so any in-flight transaction holding the old version aborts
-        $db->query("UPDATE documents SET status = 'frozen', updated_at = NOW(), version = version + 1 WHERE id = :id", [
-            ':id' => $document['id']
+        // Freeze and bump the version so any in-flight transaction holding the old version aborts.
+        // A request that waited here for another one's freeze changes no row and stops, so the chain gets one freeze entry
+        $frozen = $db->query("UPDATE documents SET status = 'frozen', updated_at = NOW(), version = version + 1 WHERE id = :id AND version = :version AND status <> 'frozen'", [
+            ':id' => $document['id'],
+            ':version' => $document['version']
         ]);
+        if ($frozen->rowCount() === 0) {
+            return;
+        }
 
         // Retrieve the last known good state hash to embed in the freeze log, ensuring the anomaly remains flagged
         $stmt = $db->query(

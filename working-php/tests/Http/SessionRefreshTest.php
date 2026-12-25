@@ -2,6 +2,7 @@
 
 namespace Tests\Http;
 
+use App\Modules\Integrity\AccountSealService;
 use App\Common\Database\Database;
 use Tests\Support\HttpClient;
 use Tests\TestCase;
@@ -54,5 +55,19 @@ class SessionRefreshTest extends TestCase
         // Admin pages are refused, staff pages work
         $this->assertNotSame(200, $client->get('/users')['status']);
         $this->assertSame(200, $client->get('/tasks')['status']);
+    }
+
+    // With sealed accounts, a role written straight into the database ends the session instead of granting access
+    public function test_role_changed_with_sql_is_refused_on_a_sealed_database(): void
+    {
+        AccountSealService::sealAll();
+        $client = HttpClient::start();
+        $client->loginAs('cash.unit');
+        $this->assertSame(200, $client->get('/tasks')['status']);
+
+        Database::getInstance()->query("UPDATE users SET role = 'admin', department_id = NULL WHERE email = 'cash.unit'");
+
+        $this->assertNotSame(200, $client->get('/users')['status']);
+        $this->assertStringContainsString('changed outside the system', $client->get('/login')['body']);
     }
 }
