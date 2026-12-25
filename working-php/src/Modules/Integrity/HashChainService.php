@@ -28,6 +28,9 @@ class HashChainService
     // A format change gets a new number and never re-hashes old entries (CHAIN_SEAL.md, "Formats are versioned")
     public const LOG_FORMAT_VERSION = 2;
 
+    // What the user sees when a new signature would not verify
+    public const SIGNATURE_REFUSAL = 'This action could not be signed: the signing key is not valid at this time. If a Security PIN was just set or reset, try again; otherwise ask the administrator to check the server clock and the signing keys.';
+
     // JSON flags for every hashed or signed payload (slashes and Unicode kept literal)
     private const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
 
@@ -155,6 +158,11 @@ class HashChainService
         // 3. Sign the full message: document, action, time, parent, state and remarks
         $message = self::signedMessage($documentId, $action, $epoch, $previousHash, $documentStateHash, $remarks);
         $signature = DigitalSignatureService::signAction($userId, $pin, $message);
+
+        // An entry that will not verify would freeze the document for good, so it is never written
+        if (!DigitalSignatureService::newSignatureVerifies($userId, $createdAt, $message, $signature)) {
+            throw new \RuntimeException(self::SIGNATURE_REFUSAL);
+        }
 
         // 4. Seal the block with its chain hash
         $hash = self::chainHash($documentId, $userId, $action, $epoch, $previousHash, $documentStateHash, $remarks, $signature);

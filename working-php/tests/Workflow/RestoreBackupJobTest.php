@@ -5,6 +5,7 @@ namespace Tests\Workflow;
 use App\Common\Config\AppVersion;
 use App\Common\Config\Config;
 use App\Common\Database\Database;
+use App\Modules\Integrity\AccountSealService;
 use App\Modules\System\BackupService;
 use App\Modules\System\Jobs\CreateBackupJob;
 use App\Modules\System\Jobs\RestoreBackupJob;
@@ -122,6 +123,32 @@ class RestoreBackupJobTest extends TestCase
             'SELECT title, message, type FROM notifications WHERE user_id = :u ORDER BY id DESC LIMIT 1',
             [':u' => $userId]
         )->fetch();
+    }
+
+    // Restoring a backup made after the sealing does not seal an account whose seal had been removed; the admin is told
+    public function test_a_stripped_account_seal_is_not_replaced(): void
+    {
+        AccountSealService::sealAll();
+        Database::getInstance()->query("UPDATE users SET role = 'admin', account_seal = NULL WHERE email = 'cash.unit'");
+        $backup = (new CreateBackupJob())->handle();
+
+        (new RestoreBackupJob($backup, $this->fx['users']['admin']))->handle();
+
+        $this->assertSame(['cash.unit'], AccountSealService::audit()['accounts']);
+        $this->assertSame(['cash.unit'], $this->lastAuditEntry()['data']['changed_accounts']);
+        $this->assertStringContainsString('1 restored account(s) do not match their seal', $this->lastNotification($this->fx['users']['admin'])['message']);
+    }
+
+    // Restoring a backup from before the sealing seals its accounts, so nobody is locked out
+    public function test_a_backup_from_before_the_sealing_gets_its_seals(): void
+    {
+        $backup = (new CreateBackupJob())->handle();
+        sleep(1);
+        AccountSealService::sealAll();
+
+        (new RestoreBackupJob($backup, $this->fx['users']['admin']))->handle();
+
+        $this->assertSame(['enforced' => true, 'accounts' => [], 'keys' => []], AccountSealService::audit());
     }
 
     // A backup made by a newer version is refused before anything is saved or replaced, and the admin is told which version to update to

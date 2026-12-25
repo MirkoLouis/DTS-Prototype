@@ -31,9 +31,10 @@ class PreActionIntegrityService
         $lastLog = $stmt->fetch();
         $hasChainSeal = ((string) ($document['chain_seal'] ?? '')) !== '';
 
-        // No logs yet: a new document passes, but only while it has no chain seal (a sealed document whose logs were all deleted fails)
+        // No entries: every submission writes one together with the document, so on a sealed database they were deleted, or
+        // the document was written straight into it
         if (!$lastLog) {
-            return !$hasChainSeal;
+            return !$hasChainSeal && !ChainSealService::entriesAreMissing(null);
         }
 
         // Without the key no seal can be verified: refuse the action (and do not freeze anything: the document is not known to be tampered)
@@ -82,7 +83,15 @@ class PreActionIntegrityService
         DigitalSignatureService::clearKeyCache();
         $logs = $db->query('SELECT * FROM document_logs WHERE document_id = :id ORDER BY id', [':id' => $document['id']])->fetchAll();
 
-        return ChainVerificationService::entriesProblem($logs, true) === null;
+        if (ChainVerificationService::entriesProblem($logs, true, true) === null) {
+            return true;
+        }
+        if (ChainVerificationService::onlySignaturesFail($logs)) {
+            error_log('Pre-action integrity check refused document ' . $document['id'] . ': every seal verifies but a signature does not (a signing key was changed)');
+            throw new SigningKeyNotVerifiedException();
+        }
+
+        return false;
     }
 
     /**

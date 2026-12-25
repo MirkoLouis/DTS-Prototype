@@ -147,7 +147,15 @@ class ChainSealService
     {
         [$newestLog, $logCount] = self::chainHead((int) $document['id']);
 
-        return self::sealMatches($document, $newestLog, $logCount);
+        return !self::entriesAreMissing($newestLog) && self::sealMatches($document, $newestLog, $logCount);
+    }
+
+    /**
+     * Whether a document without any entry is tampered: it is, once the database is recorded as sealed.
+     */
+    public static function entriesAreMissing(?array $newestLog): bool
+    {
+        return $newestLog === null && self::databaseIsSealed();
     }
 
     /**

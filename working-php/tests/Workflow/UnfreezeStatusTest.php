@@ -342,6 +342,37 @@ class UnfreezeStatusTest extends TestCase
         $this->assertTrue(SystemAuditService::lookup('document_action_refused', ['document_id' => $s['id'], 'user_id' => $this->fx['users']['personnel.unit'], 'action' => 'process'])['found']);
     }
 
+    // An action that finishes while the check is reading is not reported as a mismatch
+    public function test_an_action_during_the_check_is_no_false_alarm(): void
+    {
+        $s = Fixtures::submit();
+        Fixtures::advanceTo($s['id'], 'in_transit');
+        $instance = new \ReflectionProperty(Database::class, 'instance');
+        $connection = new \ReflectionProperty(Database::class, 'connection');
+        $original = Database::getInstance();
+
+        // Another request on its own connection receives the document, right after the check has read the documents
+        $checking = (new \ReflectionClass(InterruptedDatabase::class))->newInstanceWithoutConstructor();
+        $connection->setValue($checking, $original->getConnection());
+        $checking->beforeLogs = function () use ($instance, $connection, $checking, $s): void {
+            $other = (new \ReflectionClass(Database::class))->newInstanceWithoutConstructor();
+            $connection->setValue($other, Database::openConnection());
+            $instance->setValue(null, $other);
+            (new DocumentWorkflowService())->scanDocument($s['tracking_code'], Fixtures::user('cash.unit'), TestDatabase::PIN);
+            $instance->setValue(null, $checking);
+        };
+        $instance->setValue(null, $checking);
+        try {
+            $results = IntegrityAudit::run($this->fx['users']['admin']);
+        } finally {
+            $instance->setValue(null, $original);
+        }
+
+        $this->assertNull($checking->beforeLogs, 'Harness error: the action did not run during the check.');
+        $this->assertSame('processing', $this->doc($s['id'])['status']);
+        $this->assertSame([0, 0, 0], [$results['invalid_chain_seals'], $results['invalid_signatures'], $results['live_state_errors_count']]);
+    }
+
     // The daily check notifies the administrators about a problem, and only then
     public function test_the_daily_check_notifies_administrators(): void
     {
@@ -361,5 +392,23 @@ class UnfreezeStatusTest extends TestCase
         Database::getInstance()->query("UPDATE documents SET title = 'edited' WHERE id = :id", [':id' => $s['id']]);
         $daily();
         $this->assertSame(1, $notices());
+    }
+}
+
+/**
+ * Runs a callback once, just before the Integrity Check reads the log entries.
+ */
+class InterruptedDatabase extends Database
+{
+    public ?\Closure $beforeLogs = null;
+
+    public function query(string $sql, array $params = []): \PDOStatement
+    {
+        if ($this->beforeLogs !== null && str_starts_with($sql, 'SELECT dl.*')) {
+            [$callback, $this->beforeLogs] = [$this->beforeLogs, null];
+            $callback();
+        }
+
+        return parent::query($sql, $params);
     }
 }

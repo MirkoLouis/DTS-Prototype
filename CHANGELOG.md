@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## 2026-12-25
 
-**Version:** 2.7.27
+**Version:** 2.7.28
 
 ### Security
 - **TLS 1.2 offers only ciphers with forward secrecy** (`ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20` in `nginx/site.conf`). An Nmap scan showed that the old list (`HIGH`) also allowed 14 suites with plain RSA key exchange: traffic recorded over one of them could be decrypted later by someone who obtains the server's private key. TLS 1.3 is unchanged. Clients that support none of these ciphers can no longer connect. A running server uses the new list after its next `composer run dev` or `composer run prod` start.
@@ -12,6 +12,23 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - **`composer run dev` confirms a worker restart.** After "Queue worker is not running; restarting it", the terminal prints "Queue worker restarted successfully (PID n)" once the next check, about 5 seconds later, finds the worker still running. A worker that exits again, for example because MySQL is down, gets the warning again instead.
+
+## 2026-12-25
+
+**Version:** 2.7.27
+
+### Security
+- **A document without log entries counts as tampered** on a sealed database. Someone with write access to the database could invent a document, or empty and edit a real one, and an officer could still act on it.
+- **Restoring a backup no longer seals an account whose seal was removed.** Missing account seals are filled in only when the backup was made before the accounts were first sealed. Otherwise the restore names the accounts.
+- **An older entry without its seal stops the document** before the next action. Only the Integrity Check noticed it before.
+
+### Fixed
+- **An entry that would never verify is not written.** After a clock correction or a PIN reset during an action, a valid document froze and could not be recovered.
+- **A changed signing key no longer freezes the documents it signed.** Actions on them are refused until the key is back.
+- **The Integrity Check reads documents and their entries from one snapshot**, so an action finished during the check is not reported as a mismatch.
+
+### Tests
+- New cases in `AccountSealTest`, `ChainSealTest`, `RestoreBackupJobTest` and `UnfreezeStatusTest`.
 
 ## 2026-12-23
 

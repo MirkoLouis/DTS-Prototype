@@ -5,7 +5,11 @@ namespace Tests\Security;
 use App\Modules\System\SystemAuditService;
 use App\Common\Database\Database;
 use App\Modules\Integrity\AccountSealService;
+use App\Modules\Documents\DocumentWorkflowService;
 use App\Modules\Integrity\DigitalSignatureService;
+use App\Modules\Integrity\HashChainService;
+use App\Modules\Integrity\SigningKeyNotVerifiedException;
+use Tests\Support\TestDatabase;
 use App\Modules\Users\UserCredentialService;
 use App\Modules\Users\UserService;
 use Tests\Support\Fixtures;
@@ -113,6 +117,98 @@ class AccountSealTest extends TestCase
         }
         $this->assertFalse(AccountSealService::accountIsTrusted($this->account('cash.unit')));
         $this->assertFalse(Database::getInstance()->getConnection()->inTransaction());
+    }
+
+    // The message an action is refused with
+    private function refusal(callable $action): string
+    {
+        try {
+            $action();
+        } catch (\Exception $e) {
+            return $e->getMessage();
+        }
+
+        return 'accepted';
+    }
+
+    // Change one user's key periods with SQL; the next request would read them fresh
+    private function changeKeyPeriod(string $username, string $set): void
+    {
+        Database::getInstance()->query("UPDATE user_public_key_histories SET {$set} WHERE user_id = :u", [':u' => $this->fx['users'][$username]]);
+        DigitalSignatureService::clearKeyCache();
+    }
+
+    private function documentStatus(int $documentId): string
+    {
+        return Database::getInstance()->query('SELECT status FROM documents WHERE id = :id', [':id' => $documentId])->fetchColumn();
+    }
+
+    // A changed key says nothing about the documents it signed: they are refused, not frozen, and work again once it is back
+    public function test_a_changed_key_does_not_freeze_the_documents_it_signed(): void
+    {
+        $document = Fixtures::submit();
+        Fixtures::advanceTo($document['id'], 'in_transit');
+        $service = new DocumentWorkflowService();
+        $service->freezeDocument($document['tracking_code'], Fixtures::user('admin'), TestDatabase::PIN);
+        AccountSealService::sealAll();
+        $period = Database::getInstance()->query('SELECT activated_at FROM user_public_key_histories WHERE user_id = :u', [':u' => $this->fx['users']['records.unit']])->fetchColumn();
+        $unfreeze = fn () => $service->unfreezeDocument($document['tracking_code'], Fixtures::user('admin'), TestDatabase::PIN);
+        $receive = fn () => $service->scanDocument($document['tracking_code'], Fixtures::user('cash.unit'), TestDatabase::PIN);
+
+        $this->changeKeyPeriod('records.unit', "activated_at = '2001-01-01 00:00:00'");
+        $this->assertSame(SigningKeyNotVerifiedException::KEY_MESSAGE, $this->refusal($unfreeze));
+
+        $this->changeKeyPeriod('records.unit', "activated_at = '{$period}'");
+        $unfreeze();
+        $this->changeKeyPeriod('records.unit', "activated_at = '2001-01-01 00:00:00'");
+        $this->assertSame(SigningKeyNotVerifiedException::KEY_MESSAGE, $this->refusal($receive));
+        $this->assertSame('in_transit', $this->documentStatus($document['id']));
+
+        $this->changeKeyPeriod('records.unit', "activated_at = '{$period}'");
+        $receive();
+        $this->assertSame('processing', $this->documentStatus($document['id']));
+    }
+
+    // A PIN set while the clock was ahead cannot sign an entry that would never verify: nothing is written
+    public function test_an_entry_that_would_not_verify_is_not_written(): void
+    {
+        $document = Fixtures::submit();
+        $this->changeKeyPeriod('records.unit', 'activated_at = NOW() + INTERVAL 5 MINUTE');
+
+        $this->assertSame(HashChainService::SIGNATURE_REFUSAL, $this->refusal(fn () => Fixtures::advanceTo($document['id'], 'in_transit')));
+
+        $this->assertSame('pending', $this->documentStatus($document['id']));
+        $this->assertSame(1, (int) Database::getInstance()->query('SELECT COUNT(*) FROM document_logs')->fetchColumn());
+    }
+
+    // A PIN reset that lands after the action has read its data is noticed when the action signs
+    public function test_a_pin_reset_during_an_action_refuses_the_signature(): void
+    {
+        $document = Fixtures::submit();
+        $officer = $this->fx['users']['records.unit'];
+        $db = Database::getInstance();
+        $db->getConnection()->beginTransaction();
+        $row = $db->query('SELECT * FROM documents WHERE id = :id', [':id' => $document['id']])->fetch();
+
+        // Another request, on its own connection
+        Database::openConnection()->exec("UPDATE user_public_key_histories SET deactivated_at = NOW() WHERE user_id = {$officer}");
+        sleep(2);
+        $message = $this->refusal(fn () => HashChainService::createLog($document['id'], $officer, 'Received', '', $row, TestDatabase::PIN));
+        $db->getConnection()->rollBack();
+
+        $this->assertSame(HashChainService::SIGNATURE_REFUSAL, $message);
+    }
+
+    // Only a backup from before the first sealing may hold accounts without a seal
+    public function test_which_backups_predate_the_sealing(): void
+    {
+        $this->assertFalse(AccountSealService::predatesSealing(null));
+        AccountSealService::sealAll();
+
+        $this->assertTrue(AccountSealService::predatesSealing(null));
+        $this->assertTrue(AccountSealService::predatesSealing(['created_at' => date(DATE_ATOM, time() - 3600)]));
+        $this->assertFalse(AccountSealService::predatesSealing(['created_at' => date(DATE_ATOM, time() + 1)]));
+        $this->assertFalse(AccountSealService::predatesSealing([]));
     }
 
     // After a restore only rows without a seal are sealed; a wrong seal stays wrong
