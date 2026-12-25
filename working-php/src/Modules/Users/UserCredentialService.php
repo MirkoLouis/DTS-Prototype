@@ -6,7 +6,9 @@ use App\Common\Database\Database;
 use App\Common\Middleware\CacheMiddleware;
 use App\Modules\Auth\CredentialPolicy;
 use App\Modules\Auth\PasswordReminderService;
+use App\Modules\Integrity\AccountSealService;
 use App\Modules\Integrity\DigitalSignatureService;
+use App\Modules\System\SystemAuditService;
 
 /**
  * Admin resets of a user's credentials: the sign-in password, the Security PIN, or both.
@@ -40,18 +42,22 @@ class UserCredentialService
 
     /**
      * Reset the chosen credential(s) of an account.
+     *
+     * @throws \DomainException when the account was changed outside the application
      */
-    public function reset(int $userId, string $target): void
+    public function reset(int $userId, string $target, int $actingUserId): void
     {
-        // The sign-in password goes back to the default and the account is flagged for the reminder
-        if ($target === self::TARGET_PASSWORD || $target === self::TARGET_BOTH) {
-            $this->resetSignInPassword($userId);
-        }
+        AccountSealService::change($userId, function () use ($userId, $target) {
+            // The sign-in password goes back to the default and the account is flagged for the reminder
+            if ($target === self::TARGET_PASSWORD || $target === self::TARGET_BOTH) {
+                $this->resetSignInPassword($userId);
+            }
 
-        // The Security PIN is cleared; the user creates a new one at their next page view
-        if ($target === self::TARGET_PIN || $target === self::TARGET_BOTH) {
-            $this->resetSecurityPin($userId);
-        }
+            // The Security PIN is cleared; the user creates a new one at their next page view
+            if ($target === self::TARGET_PIN || $target === self::TARGET_BOTH) {
+                $this->resetSecurityPin($userId);
+            }
+        }, fn () => SystemAuditService::recordOrFail('user_credentials_reset', ['target_user_id' => $userId, 'target' => $target, 'user_id' => $actingUserId]));
     }
 
     /**

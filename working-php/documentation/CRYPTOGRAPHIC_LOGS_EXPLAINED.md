@@ -22,9 +22,9 @@ Whenever a custody-relevant action occurs (Submitted, route finalized, Received,
 
 Every writer (live workflow, seeders) and every verifier (integrity audit, hash debugger) builds these inputs through the same helpers: `HashChainService::signedMessage`, `chainHash` and `logTimestamp`.
 
-Before staff or officers can mutate a document, `DocumentPolicy::process` (and related manage checks) run the **pre-action integrity check**: recompute the live state hash and compare it to the last sealed `document_state_hash`. On mismatch, the system automatically freezes the document. Verification is operational at the next handoff, not deferred to a nightly audit.
+Before staff or officers can mutate a document, `DocumentPolicy::process` (and related manage checks) run the **pre-action integrity check**: recompute the live state hash and compare it to the last sealed `document_state_hash`, check the chain seal, and verify every entry of the document's chain. On mismatch, the system automatically freezes the document. Verification is operational at the next handoff, not deferred to a nightly audit.
 
-The full integrity audit (`IntegrityCheckJob`) re-derives every chain hash, verifies every signature against the key that was active at the time, compares live state, and checks the newest **chain-head checkpoint**. The checkpoint is a signed file in `storage/checkpoints/` listing every document's newest hash, written daily by the worker or manually with `php scripts/create-checkpoint.php`. If a listed hash no longer exists, entries were deleted. The audit only *reports*; freezing flagged documents stays an administrator decision ("Freeze All").
+The full integrity audit (`IntegrityCheckJob`) re-derives every chain hash, verifies every signature against the key that was active at the time, compares live state, and checks the newest **chain-head checkpoint**. The worker runs it once a day and notifies the administrators when it finds a problem; an administrator can start it at any time. The checkpoint is a signed file in `storage/checkpoints/` listing every document's newest hash, written daily by the worker or manually with `php scripts/create-checkpoint.php`. If a listed hash no longer exists, entries were deleted. The audit only *reports*; freezing flagged documents stays an administrator decision ("Freeze All").
 
 ### Lifecycle ↔ cryptographic seal
 

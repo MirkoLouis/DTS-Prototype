@@ -667,5 +667,8 @@ $stmt = $conn->prepare("UPDATE user_public_key_histories SET deactivated_at = :e
 $stmt->execute(['end' => $importEnd, 'end2' => $importEnd, 'end3' => $importEnd]);
 $conn->exec("UPDATE users SET public_key = NULL, private_key = NULL, security_key_set_at = NULL");
 
+// The accounts and keys were just rewritten, so their seals are too
+\App\Modules\Integrity\AccountSealService::sealAll();
+
 $conn->exec('SET FOREIGN_KEY_CHECKS = 1');
 echo "🎉 Done! Seeded legacy data successfully.\n";

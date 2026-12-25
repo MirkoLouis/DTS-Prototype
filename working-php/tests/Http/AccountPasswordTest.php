@@ -549,7 +549,7 @@ class AccountPasswordTest extends TestCase
         $admin->loginAs('admin');
         $this->assertStringNotContainsString('name="password"', $admin->get('/users/create')['body']);
 
-        $admin->post('/users', ['name' => 'New Person', 'email' => 'new.person', 'role' => 'staff', 'department_id' => $this->fx['departments']['Cash Unit']]);
+        $admin->post('/users', ['pin' => \Tests\Support\TestDatabase::PIN, 'name' => 'New Person', 'email' => 'new.person', 'role' => 'staff', 'department_id' => $this->fx['departments']['Cash Unit']]);
 
         $row = $this->user('new.person');
         $this->assertTrue(password_verify('password', $row['password']));
@@ -570,6 +570,7 @@ class AccountPasswordTest extends TestCase
 
         $before = $this->user('cash.unit')['password'];
         $admin->post("/users/{$id}/update", [
+            'pin' => \Tests\Support\TestDatabase::PIN,
             'name' => 'Cash Unit Staff', 'email' => 'cash.unit', 'role' => 'staff', 'department_id' => $this->fx['departments']['Cash Unit'],
             'password' => 'sneaky-new-password', 'password_confirmation' => 'sneaky-new-password',
         ]);

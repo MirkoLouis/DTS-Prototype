@@ -8,6 +8,7 @@ use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\ChainVerificationService;
 use App\Modules\Integrity\DocumentNotSealedException;
 use App\Modules\System\SystemAuditService;
+use App\Modules\Integrity\ChainHeadJournal;
 use App\Modules\Integrity\HashChainService;
 use App\Modules\Integrity\PreActionIntegrityService;
 use App\Modules\Routing\HeuristicRoutingService;
@@ -52,6 +53,13 @@ class DocumentWorkflowService
                 if (!$this->policy->$policyMethod($user, $document)) {
                     // Commit early here: if the policy failed due to tampering, the pre-action integrity check might have logged an automatic freezing event
                     $conn->commit();
+                    ChainHeadJournal::flush();
+                    SystemAuditService::record('document_action_refused', [
+                        'user_id' => (int) $user->id,
+                        'document_id' => (int) $document['id'],
+                        'tracking_code' => $document['tracking_code'],
+                        'action' => $policyMethod,
+                    ]);
                     throw new Exception("Action Denied: Document failed integrity check or you lack permissions.");
                 }
             }
@@ -61,6 +69,7 @@ class DocumentWorkflowService
             
             // 4. Commit successful state transition
             $conn->commit();
+            ChainHeadJournal::flush();
             return $result;
             
         } catch (\Throwable $e) {
@@ -153,6 +162,7 @@ class DocumentWorkflowService
                 HashChainService::createLog($documentId, null, 'Submitted', 'Document submitted by guest via the public portal.', $documentData);
 
                 $conn->commit();
+                ChainHeadJournal::flush();
                 return ['tracking_code' => $trackingCode, 'document_id' => $documentId];
                 
             } catch (\PDOException $e) {
@@ -469,7 +479,7 @@ class DocumentWorkflowService
     {
         return $this->executeInTransaction('tracking_code', $trackingCode, $admin, 'unfreeze', function ($document, $db) use ($admin, $pin) {
             // Find the newest real workflow log whose seal, block hash and signature verify; refuse (nothing written) when there is none
-            ['log' => $verifiedLog, 'snapshot' => $snapshot] = $this->verifiedRestorePoint($document);
+            ['log' => $verifiedLog, 'snapshot' => $snapshot, 'dates' => $dates] = $this->verifiedRestorePoint($document);
 
             // Unfreeze restores only workflow fields: it refuses when the content (the fields the state hash covers) was changed
             if (!ChainVerificationService::liveStateMatches($document, (string) $verifiedLog['document_state_hash'])) {
@@ -481,16 +491,19 @@ class DocumentWorkflowService
                 ]);
                 throw new Exception("The document's content was changed. Use Auto-resolve to restore it from the last verified entry.");
             }
-            $fields = $this->workflowFieldsFromEntry($verifiedLog['action'], $snapshot);
+            $fields = $this->workflowFieldsFromEntry($verifiedLog, $snapshot) + $dates;
             $previousStatus = $fields['status'];
 
-            // Restore status, step, holder, decline reason and released-by from the verified entry (the fields the chain seal covers)
-            $stmt = $db->query("UPDATE documents SET status = :status, current_step = :step, current_department_id = :dept, decline_reason = :reason, released_by_user_id = :released_by, updated_at = NOW(), version = version + 1 WHERE id = :id AND version = :version", [
+            // Restore status, step, holder, decline reason, released-by and release date from the verified entry (the fields the chain seal covers)
+            $stmt = $db->query("UPDATE documents SET status = :status, current_step = :step, current_department_id = :dept, decline_reason = :reason, released_by_user_id = :released_by, released_at = :released_at, created_at = :created_at, declined_at = :declined_at, updated_at = NOW(), version = version + 1 WHERE id = :id AND version = :version", [
                 ':status' => $fields['status'],
                 ':step' => $fields['current_step'],
                 ':dept' => $fields['current_department_id'],
                 ':reason' => $fields['decline_reason'],
                 ':released_by' => $fields['released_by_user_id'],
+                ':released_at' => $fields['released_at'],
+                ':created_at' => $fields['created_at'],
+                ':declined_at' => $fields['declined_at'],
                 ':id' => $document['id'],
                 ':version' => $document['version']
             ]);
@@ -513,8 +526,8 @@ class DocumentWorkflowService
             // and haven't triggered the pre-action integrity check yet.
 
             // Find the newest real workflow entry with a valid seal whose snapshot, state hash, block hash and signature verify
-            ['log' => $verifiedLog, 'snapshot' => $snapshot] = $this->verifiedRestorePoint($document);
-            $fields = $this->workflowFieldsFromEntry($verifiedLog['action'], $snapshot);
+            ['log' => $verifiedLog, 'snapshot' => $snapshot, 'dates' => $dates] = $this->verifiedRestorePoint($document);
+            $fields = $this->workflowFieldsFromEntry($verifiedLog, $snapshot) + $dates;
             $previousStatus = $fields['status'];
 
             // Overwrite the tampered row with the safe snapshot data, incrementing version to lock the recovery
@@ -530,6 +543,9 @@ class DocumentWorkflowService
                 current_department_id = :dept,
                 decline_reason = :reason,
                 released_by_user_id = :released_by,
+                released_at = :released_at,
+                created_at = :created_at,
+                declined_at = :declined_at,
                 updated_at = NOW(),
                 version = version + 1
                 WHERE id = :id AND version = :version", [
@@ -537,6 +553,9 @@ class DocumentWorkflowService
                 ':dept' => $fields['current_department_id'],
                 ':reason' => $fields['decline_reason'],
                 ':released_by' => $fields['released_by_user_id'],
+                ':released_at' => $fields['released_at'],
+                ':created_at' => $fields['created_at'],
+                ':declined_at' => $fields['declined_at'],
                 ':title' => $snapshot['title'] ?? null,
                 ':guest_info' => empty($snapshot['guest_info']) ? null : (is_array($snapshot['guest_info']) ? json_encode($snapshot['guest_info']) : $snapshot['guest_info']),
                 ':district' => $snapshot['district'] ?? null,
@@ -565,7 +584,10 @@ class DocumentWorkflowService
      * hash for the right document. Otherwise recovery is refused, the refusal is recorded in the system audit log, and
      * nothing is changed: the document can only be fixed by restoring a backup.
      *
-     * @return array{log: array, snapshot: array} the entry and its decoded snapshot
+     * Every other entry of the chain must verify too: a recovery cannot repair them, and the next action would freeze the
+     * document again.
+     *
+     * @return array{log: array, snapshot: array, dates: array} the entry, its decoded snapshot, and the signed submission and decline dates
      * @throws Exception when the newest entry cannot be trusted; nothing has been written at that point
      */
     private function verifiedRestorePoint(array $document): array
@@ -585,6 +607,8 @@ class DocumentWorkflowService
         )->fetch();
 
         $problem = $log ? $this->restorePointProblem($document, $log) : 'the document has no regular log entry';
+        $logs = $db->query('SELECT * FROM document_logs WHERE document_id = :id ORDER BY id', [':id' => $document['id']])->fetchAll();
+        $problem ??= ChainVerificationService::entriesProblem($logs, true);
         if ($problem !== null) {
             SystemAuditService::record('recovery_refused', [
                 'document_id' => (int) $document['id'],
@@ -592,10 +616,10 @@ class DocumentWorkflowService
                 'entry_id' => $log ? (int) $log['id'] : null,
                 'reason' => $problem,
             ]);
-            throw new Exception("The newest log entry of this document cannot be trusted for recovery ({$problem}). The document can only be fixed by restoring a backup. Nothing was changed.");
+            throw new Exception("The log of this document cannot be trusted for recovery ({$problem}). The document can only be fixed by restoring a backup. Nothing was changed.");
         }
 
-        return ['log' => $log, 'snapshot' => json_decode($log['document_snapshot'], true)];
+        return ['log' => $log, 'snapshot' => json_decode($log['document_snapshot'], true), 'dates' => ChainVerificationService::signedDates($document, $logs)];
     }
 
     /**
@@ -629,15 +653,19 @@ class DocumentWorkflowService
      * The sealed workflow fields a verified entry leaves behind: status from its action, the rest from its snapshot.
      *
      * A snapshot written at submission has no step or holder yet: step 0 and no holder, as the document was inserted.
+     * A release entry without a release date in its snapshot (imported data) was signed at the release, so its own time is used.
      */
-    private function workflowFieldsFromEntry(string $action, array $snapshot): array
+    private function workflowFieldsFromEntry(array $log, array $snapshot): array
     {
+        $status = self::statusForAction($log['action']);
+
         return [
-            'status' => self::statusForAction($action),
+            'status' => $status,
             'current_step' => (int) ($snapshot['current_step'] ?? 0),
             'current_department_id' => isset($snapshot['current_department_id']) ? (int) $snapshot['current_department_id'] : null,
             'decline_reason' => isset($snapshot['decline_reason']) ? (string) $snapshot['decline_reason'] : null,
             'released_by_user_id' => isset($snapshot['released_by_user_id']) ? (int) $snapshot['released_by_user_id'] : null,
+            'released_at' => $status === 'completed' ? ($snapshot['released_at'] ?? $log['created_at']) : null,
         ];
     }
 

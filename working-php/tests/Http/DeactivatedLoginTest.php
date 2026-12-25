@@ -100,7 +100,7 @@ class DeactivatedLoginTest extends TestCase
     public function test_reactivated_user_can_log_in(): void
     {
         $this->deactivateCash();
-        (new UserService())->reactivate($this->fx['users']['cash.unit']);
+        (new UserService())->reactivate($this->fx['users']['cash.unit'], $this->fx['users']['admin']);
 
         $client = HttpClient::start();
         $client->loginAs('cash.unit');

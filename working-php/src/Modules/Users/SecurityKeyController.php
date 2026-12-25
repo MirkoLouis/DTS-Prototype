@@ -5,6 +5,7 @@ namespace App\Modules\Users;
 use App\Common\Database\Database;
 use App\Modules\Auth\AttemptThrottleService;
 use App\Modules\Auth\CredentialPolicy;
+use App\Modules\Integrity\AccountSealService;
 
 class SecurityKeyController
 {
@@ -57,29 +58,32 @@ class SecurityKeyController
         
         $now = date('Y-m-d H:i:s');
 
-        $db->query("UPDATE users SET public_key = :pub, private_key = :priv, security_key_set_at = :now WHERE id = :id", [
-            'pub' => $pubB64,
-            'priv' => $privB64,
-            'now' => $now,
-            'id' => $userId
-        ]);
+        // The account and its key periods are sealed together with this change
+        AccountSealService::change((int) $userId, function () use ($db, $pubB64, $privB64, $now, $userId) {
+            $db->query("UPDATE users SET public_key = :pub, private_key = :priv, security_key_set_at = :now WHERE id = :id", [
+                'pub' => $pubB64,
+                'priv' => $privB64,
+                'now' => $now,
+                'id' => $userId
+            ]);
 
-        // Close every key period still open at this moment (including seeded periods with a future end),
-        // so key periods never overlap and verification always resolves to exactly one key
-        $db->query("UPDATE user_public_key_histories SET deactivated_at = :now, updated_at = :now2 WHERE user_id = :id AND (deactivated_at IS NULL OR deactivated_at > :now3)", [
-            'now' => $now,
-            'now2' => $now,
-            'now3' => $now,
-            'id' => $userId
-        ]);
+            // Close every key period still open at this moment (including seeded periods with a future end),
+            // so key periods never overlap and verification always resolves to exactly one key
+            $db->query("UPDATE user_public_key_histories SET deactivated_at = :now, updated_at = :now2 WHERE user_id = :id AND (deactivated_at IS NULL OR deactivated_at > :now3)", [
+                'now' => $now,
+                'now2' => $now,
+                'now3' => $now,
+                'id' => $userId
+            ]);
 
-        $db->query("INSERT INTO user_public_key_histories (user_id, public_key, activated_at, created_at, updated_at) VALUES (:user_id, :pub, :now, :now2, :now3)", [
-            'user_id' => $userId,
-            'pub' => $pubB64,
-            'now' => $now,
-            'now2' => $now,
-            'now3' => $now
-        ]);
+            $db->query("INSERT INTO user_public_key_histories (user_id, public_key, activated_at, created_at, updated_at) VALUES (:user_id, :pub, :now, :now2, :now3)", [
+                'user_id' => $userId,
+                'pub' => $pubB64,
+                'now' => $now,
+                'now2' => $now,
+                'now3' => $now
+            ]);
+        });
 
         // The new key period is written, so drop the memoized key histories
         \App\Modules\Integrity\DigitalSignatureService::clearKeyCache();

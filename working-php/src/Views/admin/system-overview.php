@@ -136,24 +136,16 @@ ob_start(); ?>
                                 <h3 class="text-lg font-bold mb-4 text-center">Verification Status</h3>
                                 <div id="integrity-status-container" class="text-center">
                                     <?php
-                                        // Green only when every check passed, including the checkpoint comparison
-                                        $cp = $integrityCheckResult['checkpoint'] ?? null;
                                         // Results written before the audit log was checked have no entry for it
                                         $auditLog = $integrityCheckResult['audit_log'] ?? null;
                                         // Results written before the chain seal existed have no seal entries; a missing key is never green
                                         $sealsChecked = isset($integrityCheckResult['seal_configured']);
                                         $sealsConfigured = $sealsChecked && $integrityCheckResult['seal_configured'];
-                                        $sealsClean = !$sealsChecked || ($sealsConfigured
-                                            && ($integrityCheckResult['invalid_entry_seals'] ?? 0) == 0
-                                            && ($integrityCheckResult['invalid_chain_seals'] ?? 0) == 0
-                                            && ($integrityCheckResult['unsealed_entries'] ?? 0) == 0
-                                            && ($integrityCheckResult['unsealed_documents'] ?? 0) == 0
-                                            && ($integrityCheckResult['chain_seals_old_version'] ?? 0) == 0);
-                                        $allVerified = $integrityCheckResult['verified_percentage'] == 100
-                                            && $sealsClean
-                                            && ($integrityCheckResult['live_state_errors_count'] ?? 0) == 0
-                                            && ($cp === null || ($cp['missing_heads'] == 0 && $cp['file_intact']))
-                                            && ($auditLog === null || $auditLog['bad_lines'] === []);
+                                        // Results written before the account seals existed have no entry for them
+                                        $accountSeals = $integrityCheckResult['account_seals'] ?? null;
+                                        $changedAccounts = $accountSeals === null ? [] : array_values(array_unique([...$accountSeals['accounts'], ...$accountSeals['keys']]));
+                                        // Green only when every check passed
+                                        $allVerified = \App\Modules\Integrity\IntegrityCheckService::allVerified($integrityCheckResult);
                                     ?>
                                     <div class="text-5xl font-bold <?= $allVerified ? 'text-green-500' : 'text-red-500' ?>" id="verified-percentage">
                                         <?= htmlspecialchars($integrityCheckResult['verified_percentage']) ?>%
@@ -200,7 +192,19 @@ ob_start(); ?>
                                             <?php else: ?>
                                                 <dd class="text-right font-mono <?= ($checkpoint['missing_heads'] > 0 || !$checkpoint['file_intact']) ? 'text-red-500 font-bold' : '' ?>">
                                                     <?= number_format((int) $checkpoint['missing_heads']) ?><?= $checkpoint['file_intact'] ? '' : ' (file altered)' ?>
+                                                    <?php if (!empty($checkpoint['missing_document_ids'])): ?>
+                                                        <span class="block text-xs font-normal break-words">document ids: <?= e(implode(', ', array_map('intval', array_slice($checkpoint['missing_document_ids'], 0, 20)))) ?><?= count($checkpoint['missing_document_ids']) > 20 ? ', …' : '' ?></span>
+                                                    <?php endif; ?>
                                                 </dd>
+                                            <?php endif; ?>
+                                            <?php // Accounts whose role, credentials or signing keys were changed outside the system ?>
+                                            <dt class="text-gray-500 dark:text-gray-400">Changed accounts</dt>
+                                            <?php if ($accountSeals === null): ?>
+                                                <dd class="text-right text-gray-400 italic">not checked yet</dd>
+                                            <?php elseif (!$accountSeals['enforced']): ?>
+                                                <dd class="text-right font-mono text-amber-600 font-bold">not sealed (run <span class="whitespace-nowrap">seal-accounts.php</span>)</dd>
+                                            <?php else: ?>
+                                                <dd class="text-right font-mono break-words <?= $changedAccounts !== [] ? 'text-red-500 font-bold' : '' ?>"><?= count($changedAccounts) ?><?= $changedAccounts !== [] ? ': ' . e(implode(', ', array_slice($changedAccounts, 0, 10))) : '' ?></dd>
                                             <?php endif; ?>
                                             <?php // The system audit log: intact, or the numbers of the lines that were changed ?>
                                             <dt class="text-gray-500 dark:text-gray-400">System audit log</dt>
@@ -275,7 +279,8 @@ ob_start(); ?>
                                     <li><strong>Verification Process:</strong> Clicking "Run Verification" triggers a system-wide check of both the historical log chain and the current live states.</li>
                                     <li><strong>Signature Verification:</strong> Every log's Ed25519 signature is checked against the signer's key that was active at that time (or the server key for system actions). Signatures cover the action, time, parent hash, document state and remarks.</li>
                                     <li><strong>Seals:</strong> Every log entry carries a keyed seal (HMAC of its hash), and every document a chain seal over its status, current step, holder, decline reason, released-by user and the newest log entry. A seal can only be made with the server's integrity key, so a changed status or step, or a log entry written straight into the database, fails here.</li>
-                                    <li><strong>Checkpoint Comparison:</strong> Every chain head recorded in the newest signed checkpoint must still exist, so deleting a chain's newest entries is detected.</li>
+                                    <li><strong>Checkpoint Comparison:</strong> Every chain head recorded in the newest signed checkpoint, and every entry written since, must still exist, so deleting a chain's newest entries is detected. A missing head stays reported in later checkpoints.</li>
+                                    <li><strong>Accounts:</strong> Every account and signing key carries a seal too, so a role, password or key written straight into the database is refused and listed here.</li>
                                     <li><strong>Status Indication:</strong> The system is 100% verified only when every count on the left is zero. The audit only reports; freezing affected documents stays an administrator decision ("Freeze All").</li>
                                 </ol>
                             </div>

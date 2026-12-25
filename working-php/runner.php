@@ -37,19 +37,8 @@ try {
     // Without its helper a running job would be recorded as abandoned, so a helper that cannot start fails the job
     $heartbeat = $queue->startHeartbeat($jobId, getmypid());
 
-    $payload = json_decode($job['payload'], true);
-    
-    $jobClass = $payload['class'];
-    $jobData = $payload['data'] ?? [];
-
-    if (class_exists($jobClass)) {
-        $instance = new $jobClass(...array_values($jobData));
-        if (method_exists($instance, 'handle')) {
-            $instance->handle();
-        }
-    } else {
-        throw new Exception("Job class {$jobClass} not found.");
-    }
+    // Refuses a row the application did not queue
+    $queue->openJob($job)->handle();
 
     // Success: remove the job from the queue
     $queue->finish($jobId);

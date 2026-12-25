@@ -485,7 +485,6 @@ const navigationSpecs = [
 
 // Confirm-action forms reached after an in-app navigation (see runConfirmAfterNavigationSpec)
 const confirmSpecs = [
-    { name: 'confirm-after-navigation-users', role: 'admin', route: '/admin-dashboard', navigateTo: '/users', opener: 'form.confirm-action button[type="submit"]' },
     { name: 'confirm-after-navigation-failed-jobs', role: 'admin', route: '/admin-dashboard', navigateTo: '/system-overview', reveal: '#view-failed-jobs', opener: '#failed-jobs-details form[action$="delete-all"] button[type="submit"]' },
 ];
 

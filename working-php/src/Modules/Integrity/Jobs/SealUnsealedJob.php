@@ -106,6 +106,19 @@ class SealUnsealedJob
     }
 
     /**
+     * The job waited too long in the queue: give its documents back to the list they came from and tell the requester.
+     */
+    public function expire(string $reason): void
+    {
+        if ($this->mode === self::MODE_REVIEW) {
+            ReviewList::settle($this->checkId, $this->selectedIds, []);
+        } else {
+            SealableList::settle($this->checkId, []);
+        }
+        $this->notify('Sealing not started', "The sealing did not run: {$reason}", 'warning');
+    }
+
+    /**
      * The ids to seal: the newest check's sealable list, or in review mode the selected ids still on its review list;
      * null when the list is missing or belongs to another check.
      */

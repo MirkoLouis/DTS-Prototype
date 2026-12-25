@@ -42,6 +42,7 @@ class UserDepartmentTest extends TestCase
             'email' => $username,
             'role' => $role,
             'department_id' => $departmentId,
+            'pin' => \Tests\Support\TestDatabase::PIN,
         ];
     }
 
@@ -128,7 +129,7 @@ class UserDepartmentTest extends TestCase
     {
         $id = $this->fx['users']['personnel.unit'];
         $cash = $this->departmentId('Cash Unit');
-        $this->admin()->post("/users/{$id}/update", ['name' => 'Personnel Unit Staff', 'email' => 'personnel.unit', 'role' => 'staff', 'department_id' => $cash]);
+        $this->admin()->post("/users/{$id}/update", ['pin' => \Tests\Support\TestDatabase::PIN, 'name' => 'Personnel Unit Staff', 'email' => 'personnel.unit', 'role' => 'staff', 'department_id' => $cash]);
 
         $this->assertSame($cash, (int) $this->user('personnel.unit')['department_id']);
     }
@@ -143,7 +144,7 @@ class UserDepartmentTest extends TestCase
 
         // The current department is the selected option
         $this->assertMatchesRegularExpression('/<option value="' . $personnel . '"\s+selected>/', $form);
-        $client->post("/users/{$id}/update", ['name' => 'Personnel Unit Staff', 'email' => 'personnel.unit', 'role' => 'staff', 'department_id' => $personnel]);
+        $client->post("/users/{$id}/update", ['pin' => \Tests\Support\TestDatabase::PIN, 'name' => 'Personnel Unit Staff', 'email' => 'personnel.unit', 'role' => 'staff', 'department_id' => $personnel]);
         $this->assertSame($personnel, (int) $this->user('personnel.unit')['department_id']);
     }
 
@@ -153,7 +154,7 @@ class UserDepartmentTest extends TestCase
         $id = $this->fx['users']['personnel.unit'];
         $personnel = $this->departmentId('Personnel Unit');
         $client = $this->admin();
-        $client->post("/users/{$id}/update", ['name' => 'Personnel Unit Staff', 'email' => 'personnel.unit', 'role' => 'staff', 'department_id' => '']);
+        $client->post("/users/{$id}/update", ['pin' => \Tests\Support\TestDatabase::PIN, 'name' => 'Personnel Unit Staff', 'email' => 'personnel.unit', 'role' => 'staff', 'department_id' => '']);
 
         $this->assertStringContainsString('Please choose a department for this account.', $this->errorOn($client, "/users/{$id}/edit"));
         $this->assertSame($personnel, (int) $this->user('personnel.unit')['department_id']);
@@ -176,7 +177,7 @@ class UserDepartmentTest extends TestCase
         $id = $this->fx['users']['cash.unit'];
         $cash = $this->departmentId('Cash Unit');
         $client = $this->admin();
-        $client->post("/users/{$id}/update", ['name' => 'Cash Unit Staff', 'email' => 'cash.unit', 'role' => 'officer', 'department_id' => $cash]);
+        $client->post("/users/{$id}/update", ['pin' => \Tests\Support\TestDatabase::PIN, 'name' => 'Cash Unit Staff', 'email' => 'cash.unit', 'role' => 'officer', 'department_id' => $cash]);
 
         $this->assertStringContainsString('Records Officers must belong to the Records Unit.', $this->errorOn($client, "/users/{$id}/edit"));
         $this->assertSame('staff', $this->user('cash.unit')['role']);
@@ -187,7 +188,7 @@ class UserDepartmentTest extends TestCase
     {
         $id = $this->fx['users']['cash.unit'];
         $client = $this->admin();
-        $client->post("/users/{$id}/update", ['name' => 'Cash Unit Staff', 'email' => 'cash.unit', 'role' => 'superuser', 'department_id' => $this->departmentId('Cash Unit')]);
+        $client->post("/users/{$id}/update", ['pin' => \Tests\Support\TestDatabase::PIN, 'name' => 'Cash Unit Staff', 'email' => 'cash.unit', 'role' => 'superuser', 'department_id' => $this->departmentId('Cash Unit')]);
 
         $this->assertStringContainsString('Please choose a valid role.', $this->errorOn($client, "/users/{$id}/edit"));
         $this->assertSame('staff', $this->user('cash.unit')['role']);
@@ -200,7 +201,7 @@ class UserDepartmentTest extends TestCase
         $cash = $this->departmentId('Cash Unit');
         $hashBefore = Database::getInstance()->query('SELECT password FROM users WHERE id = :id', [':id' => $id])->fetch()['password'];
         $this->admin()->post("/users/{$id}/update", [
-            'name' => 'Personnel Unit Staff', 'email' => 'personnel.unit', 'role' => 'staff', 'department_id' => $cash,
+            'pin' => \Tests\Support\TestDatabase::PIN, 'name' => 'Personnel Unit Staff', 'email' => 'personnel.unit', 'role' => 'staff', 'department_id' => $cash,
             'password' => 'newpassword1', 'password_confirmation' => 'newpassword1',
         ]);
 

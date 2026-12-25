@@ -118,7 +118,7 @@ class HashChainService
      * Create a cryptographic log entry for a document action.
      *
      * Must run inside the caller's transaction after the document row's UPDATE, so the row lock
-     * serializes appends to this document's chain.
+     * serializes appends to this document's chain. The caller calls ChainHeadJournal::flush() after its commit.
      *
      * @param array $documentData The current state of the document (used for state hash)
      * @param string $pin The user's PIN (ignored for system actions)
@@ -187,6 +187,9 @@ class HashChainService
         if ($refreshChainSeal) {
             ChainSealService::refresh($documentId);
         }
+
+        // 8. Remember the hash for the journal outside the database (written by ChainHeadJournal::flush() after the commit)
+        ChainHeadJournal::add($documentId, $hash);
 
         return $logId;
     }

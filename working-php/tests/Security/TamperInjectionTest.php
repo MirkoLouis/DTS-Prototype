@@ -165,7 +165,7 @@ class TamperInjectionTest extends TestCase
             ['edit_decline_reason', ['chain_seal'], false],
             ['edit_newest_snapshot_field', ['entry_seal'], false],
             ['null_newest_entry_seal_then_run_sealing_script', ['entry_seal'], false],
-            ['delete_tail_log_without_checkpoint', ['chain_seal'], false],
+            ['delete_tail_log_without_checkpoint', ['chain_seal', 'checkpoint_head'], false],
             ['append_log_without_key_null_seal', ['entry_seal', 'chain_seal'], false],
             ['append_log_without_key_wrong_seal', ['entry_seal', 'chain_seal'], false],
             // The privileged insider with the key: nothing on the seal channels; only the off-machine checkpoint notices a deleted entry

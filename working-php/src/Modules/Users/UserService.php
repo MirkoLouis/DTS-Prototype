@@ -3,6 +3,8 @@
 namespace App\Modules\Users;
 
 use App\Common\Database\Database;
+use App\Modules\Integrity\AccountSealService;
+use App\Modules\System\SystemAuditService;
 
 /**
  * Account lifecycle rules.
@@ -90,20 +92,40 @@ class UserService
             throw new \DomainException('You cannot deactivate your own account.');
         }
 
-        Database::getInstance()->query(
+        $this->changeStatus(
             'UPDATE users SET deactivated_at = NOW(), updated_at = NOW() WHERE id = :id AND deactivated_at IS NULL',
-            [':id' => $userId]
+            'user_deactivated',
+            $userId,
+            $actingUserId
         );
     }
 
     /**
      * Reactivate an account so the user can sign in again with their existing key.
      */
-    public function reactivate(int $userId): void
+    public function reactivate(int $userId, int $actingUserId): void
     {
-        Database::getInstance()->query(
-            'UPDATE users SET deactivated_at = NULL, updated_at = NOW() WHERE id = :id',
-            [':id' => $userId]
+        $this->changeStatus(
+            'UPDATE users SET deactivated_at = NULL, updated_at = NOW() WHERE id = :id AND deactivated_at IS NOT NULL',
+            'user_reactivated',
+            $userId,
+            $actingUserId
+        );
+    }
+
+    /**
+     * Run a status update, seal the account and record the event when a row changed.
+     */
+    private function changeStatus(string $updateSql, string $event, int $userId, int $actingUserId): void
+    {
+        AccountSealService::change(
+            $userId,
+            fn () => Database::getInstance()->query($updateSql, [':id' => $userId])->rowCount(),
+            function (int $changedRows) use ($event, $userId, $actingUserId) {
+                if ($changedRows > 0) {
+                    SystemAuditService::recordOrFail($event, ['target_user_id' => $userId, 'user_id' => $actingUserId]);
+                }
+            }
         );
     }
 }

@@ -31,10 +31,11 @@ final class TamperMatrix
             // The entry seal covers the stored snapshot, and the sealing script never re-seals an entry whose seal was removed
             ['edit_newest_snapshot_field', 'document_logs', true, true, true],
             ['null_newest_entry_seal_then_run_sealing_script', 'document_logs', true, true, true],
-            ['edit_log_remarks', 'document_logs', false, true, true],
-            ['edit_log_action', 'document_logs', false, true, true],
-            ['edit_log_created_at', 'document_logs', false, true, true],
-            ['edit_log_user_id', 'document_logs', false, true, true],
+            // The pre-action check verifies every entry, not only the newest one's seal (2.7.26)
+            ['edit_log_remarks', 'document_logs', true, true, true],
+            ['edit_log_action', 'document_logs', true, true, true],
+            ['edit_log_created_at', 'document_logs', true, true, true],
+            ['edit_log_user_id', 'document_logs', true, true, true],
             ['edit_newest_log_state_hash', 'document_logs', true, true, true],
             ['delete_middle_log', 'document_logs', true, true, true],
             ['swap_two_log_payloads', 'document_logs', null, true, true],

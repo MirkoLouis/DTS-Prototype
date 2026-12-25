@@ -4,11 +4,14 @@ namespace App\Modules\Integrity\Jobs;
 
 use App\Common\Database\Database;
 use App\Common\Security\IntegrityKey;
+use App\Modules\Integrity\AccountSealService;
 use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\UnsealedDocumentClassifier;
 use App\Modules\Integrity\ChainVerificationService;
 use App\Modules\Integrity\DigitalSignatureService;
 use App\Modules\Integrity\HashChainService;
+use App\Modules\Integrity\IntegrityCheckService;
+use App\Modules\Notifications\NotificationService;
 use App\Modules\Integrity\Events\IntegrityCheckFailedEvent;
 use App\Common\Events\EventDispatcher;
 
@@ -57,6 +60,22 @@ class IntegrityCheckJob
         $status = Database::getInstance()->query("SELECT status FROM integrity_checks WHERE id = :id", ['id' => $this->integrityCheckId])->fetchColumn();
 
         return $status === 'cancelled';
+    }
+
+    /**
+     * Tell every administrator when the daily check (the one nobody asked for) found a problem.
+     */
+    private function reportScheduledCheck(array $results): void
+    {
+        $db = Database::getInstance();
+        $requestedBy = $db->query('SELECT user_id FROM integrity_checks WHERE id = :id', ['id' => $this->integrityCheckId])->fetchColumn();
+        if ($requestedBy !== null || IntegrityCheckService::allVerified($results)) {
+            return;
+        }
+        $notifications = new NotificationService();
+        foreach ($db->query("SELECT id FROM users WHERE role = 'admin' AND deactivated_at IS NULL")->fetchAll(\PDO::FETCH_COLUMN) as $adminId) {
+            $notifications->notifyUser((int) $adminId, 'Integrity Check found a problem', 'The daily Integrity Check did not verify everything. Open System Overview to see what failed.', 'error', '/system-overview', 'Open System Overview');
+        }
     }
 
     // Executes a full cryptographic audit of the system. Verifies the SHA-256 hash chain, 
@@ -260,7 +279,8 @@ class IntegrityCheckJob
                                 }
                             }
 
-                            if ($currentStateHash !== $latestStateHash) {
+                            // The submission and decline dates are not in the state hash; they follow from the signed entries
+                            if ($currentStateHash !== $latestStateHash || !ChainVerificationService::datesMatch($documentData, $docLogs)) {
                                 $liveStateErrorsCount++;
                                 // Cap stored tracking codes to avoid an unbounded list in the results JSON
                                 if (count($mismatchedDocumentTrackingCodes) < self::MAX_TRACKED_MISMATCHES) {
@@ -314,6 +334,8 @@ class IntegrityCheckJob
                 'unsealed_documents' => $unsealedDocumentsCount,
                 'chain_seals_old_version' => $oldVersionChainSealsCount,
                 'chain_seals_upgraded' => $upgradeState === ChainSealService::UPGRADE_RECORDED,
+                // Accounts and signing keys that fail their seal, by username
+                'account_seals' => AccountSealService::audit(),
                 // The system audit log lives outside the database, so the audit checks it too
                 'audit_log' => \App\Modules\System\SystemAuditService::verify(),
                 // Documents with missing seals by group (null without a key); the bulk-sealable ids go to sealablePath()
@@ -350,6 +372,7 @@ class IntegrityCheckJob
                 'res' => json_encode($results),
                 'id' => $this->integrityCheckId
             ]);
+            $this->reportScheduledCheck($results);
 
         } catch (\Throwable $e) {
             // A cancelled check stopped on purpose: it stays cancelled

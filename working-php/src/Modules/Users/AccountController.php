@@ -7,6 +7,7 @@ use App\Common\Http\SessionService;
 use App\Modules\Auth\AttemptThrottleService;
 use App\Modules\Auth\CredentialPolicy;
 use App\Modules\Auth\PasswordReminderService;
+use App\Modules\Integrity\AccountSealService;
 use App\Modules\Integrity\DigitalSignatureService;
 
 /**
@@ -75,10 +76,10 @@ class AccountController
 
         // Store the new password and drop the reminder; earlier wrong current passwords are forgotten
         AttemptThrottleService::clear($throttleKey);
-        Database::getInstance()->query('UPDATE users SET password = :password, updated_at = NOW() WHERE id = :id', [
+        AccountSealService::change($userId, fn () => Database::getInstance()->query('UPDATE users SET password = :password, updated_at = NOW() WHERE id = :id', [
             ':password' => password_hash($new, PASSWORD_BCRYPT),
             ':id' => $userId,
-        ]);
+        ]));
         PasswordReminderService::clear($userId);
 
         // Every session of the account ends, this one included: raising the version ends the others on their next

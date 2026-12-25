@@ -40,49 +40,65 @@ class SystemAuditService
      */
     public static function record(string $event, array $data = []): void
     {
+        try {
+            self::recordOrFail($event, $data);
+        } catch (\Throwable $e) {
+            error_log("System audit log: could not record {$event}: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Append one event, or throw when it cannot be written: for changes that must not happen without a record.
+     *
+     * Call it inside the transaction of the change, so the exception undoes the change.
+     *
+     * @throws \RuntimeException
+     */
+    public static function recordOrFail(string $event, array $data = []): void
+    {
         // The file is about to change
         self::$verifyCache = null;
 
+        $directory = dirname(self::path());
+        if (!is_dir($directory)) {
+            mkdir($directory, 0770, true);
+        }
+
+        // Open for reading and appending without truncating
+        $handle = @fopen(self::path(), 'c+');
+        if ($handle === false) {
+            throw new \RuntimeException('cannot open ' . self::path());
+        }
+
+        // One writer at a time, so the web server and the worker chain their entries correctly
+        flock($handle, LOCK_EX);
         try {
-            $directory = dirname(self::path());
-            if (!is_dir($directory)) {
-                mkdir($directory, 0770, true);
+            $entry = [
+                'ts' => date('c'),
+                'event' => $event,
+                'data' => $data,
+                'prev' => self::lastMac($handle),
+            ];
+            $entry['mac'] = self::macFor($entry);
+            $line = json_encode($entry, self::JSON_FLAGS);
+            if ($line === false) {
+                throw new \RuntimeException('entry could not be encoded: ' . json_last_error_msg());
             }
 
-            // Open for reading and appending without truncating
-            $handle = @fopen(self::path(), 'c+');
-            if ($handle === false) {
-                throw new \RuntimeException('cannot open ' . self::path());
+            // A previous write that was cut off mid-line must not swallow this entry
+            $prefix = self::endsWithNewline($handle) ? '' : "\n";
+
+            // A full disk can store only part of the line: take that part back, so no half entry stays behind
+            $size = fstat($handle)['size'];
+            $bytes = $prefix . $line . "\n";
+            fseek($handle, 0, SEEK_END);
+            if (@fwrite($handle, $bytes) !== strlen($bytes) || !fflush($handle)) {
+                ftruncate($handle, $size);
+                throw new \RuntimeException('entry could not be written (is the disk full?)');
             }
-
-            // One writer at a time, so the web server and the worker chain their entries correctly
-            flock($handle, LOCK_EX);
-            try {
-                $entry = [
-                    'ts' => date('c'),
-                    'event' => $event,
-                    'data' => $data,
-                    'prev' => self::lastMac($handle),
-                ];
-                $entry['mac'] = self::macFor($entry);
-                $line = json_encode($entry, self::JSON_FLAGS);
-                if ($line === false) {
-                    throw new \RuntimeException('entry could not be encoded: ' . json_last_error_msg());
-                }
-
-                // A previous write that was cut off mid-line must not swallow this entry
-                $prefix = self::endsWithNewline($handle) ? '' : "\n";
-
-                fseek($handle, 0, SEEK_END);
-                if (fwrite($handle, $prefix . $line . "\n") === false || !fflush($handle)) {
-                    throw new \RuntimeException('entry could not be written (is the disk full?)');
-                }
-            } finally {
-                flock($handle, LOCK_UN);
-                fclose($handle);
-            }
-        } catch (\Throwable $e) {
-            error_log("System audit log: could not record {$event}: " . $e->getMessage());
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
         }
     }
 

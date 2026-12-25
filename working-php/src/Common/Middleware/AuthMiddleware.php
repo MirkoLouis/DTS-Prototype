@@ -3,6 +3,7 @@
 namespace App\Common\Middleware;
 
 use App\Common\Database\Database;
+use App\Modules\Integrity\AccountSealService;
 
 /**
  * Authentication and Key Setup Guard Middleware.
@@ -40,13 +41,19 @@ class AuthMiddleware
         // Re-read the account on every request (before the session lock is released) so a deactivation applies immediately
         $db = Database::getInstance();
         $user = $db->query(
-            "SELECT u.name, u.role, u.department_id, u.security_key_set_at, u.session_version, d.name AS department_name
+            "SELECT u.*, d.name AS department_name
              FROM users u LEFT JOIN departments d ON d.id = u.department_id
              WHERE u.id = :id AND u.deactivated_at IS NULL",
             ['id' => $_SESSION['user_id']]
         )->fetch();
         if (!$user) {
             $this->endSession("Your account is no longer active.");
+        }
+
+        // A role, password or key written straight into the database fails the account's seal
+        if (!AccountSealService::accountIsTrusted($user)) {
+            error_log("Refused user {$user['id']}: the account does not match its seal (php scripts/seal-accounts.php lists such accounts).");
+            $this->endSession(AccountSealService::REFUSAL);
         }
 
         // A sign-in password reset or change raises the account's session version; a session started before

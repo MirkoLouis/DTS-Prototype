@@ -80,6 +80,12 @@ function runScheduledTasks(\App\Modules\System\WorkerScheduleService $schedule, 
         }
     }
 
+    // 0b. Full Integrity Check every 24 hours; administrators are notified when it finds a problem
+    $dailyCheck = \App\Modules\Integrity\IntegrityCheckService::startDaily($schedule, $now);
+    if ($dailyCheck !== null) {
+        echo "⏰ [Worker Scheduler] {$dailyCheck}\n";
+    }
+
     // 1. Sample database performance metrics every 5 minutes (300s)
     if ($schedule->isDue('db_metrics_sample', 300, $now)) {
         $schedule->markRun('db_metrics_sample', $now);
