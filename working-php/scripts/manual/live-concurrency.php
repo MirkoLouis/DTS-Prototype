@@ -158,8 +158,11 @@ $cleanup = function () use (&$cleanupDone, &$results, &$runError, &$metrics, $pd
     }
 
     // The chain-head journal, and a checkpoint written during the run, still hold the heads of the deleted documents
-    fwrite(STDERR, "The next integrity audit reports the deleted run documents' chain heads as missing. Check that it lists no others,\n"
-        . "then accept them: php scripts/create-checkpoint.php --accept-missing\n");
+    echo 'Document ids of this run: ' . ($collected === [] ? 'none' : implode(', ', $collected)) . "\n";
+    fwrite(STDERR, "The next integrity audit reports the deleted run documents' log entries as missing.\n"
+        . "1. php scripts/create-checkpoint.php                    lists every document with missing entries\n"
+        . "2. Compare that list with the ids of this run above. Any other id needs investigating first.\n"
+        . "3. php scripts/create-checkpoint.php --accept-missing   accepts ALL of them\n");
     $checkpoints = LiveRunCleanup::checkpointsWrittenSince(BASE_PATH . '/storage/checkpoints', $runStart);
     if ($checkpoints !== []) {
         fwrite(STDERR, "Checkpoints written after the run started:\n  " . implode("\n  ", $checkpoints) . "\n");

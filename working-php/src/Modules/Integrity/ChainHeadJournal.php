@@ -36,7 +36,8 @@ class ChainHeadJournal
      * Append the remembered entries to the file. Call it after every commit that wrote a log entry.
      *
      * Entries that are not in the database were rolled back and are dropped. Never throws: the action is already
-     * committed, so a failed write goes to the PHP error log.
+     * committed, so a failed write goes to the PHP error log and the entries are tried again at the next flush of this
+     * process. An entry whose process ends first is only covered by the next checkpoint.
      */
     public static function flush(): void
     {
@@ -60,11 +61,37 @@ class ChainHeadJournal
             if (!is_dir(dirname(self::path()))) {
                 @mkdir(dirname(self::path()), 0770, true);
             }
-            if (@file_put_contents(self::path(), $lines, FILE_APPEND | LOCK_EX) !== strlen($lines)) {
+            self::append($lines);
+        } catch (\Throwable $e) {
+            self::$pending = [...$pending, ...self::$pending];
+            error_log('Chain-head journal: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Append whole lines, all or nothing; a line cut off earlier gets its line break first, so it cannot swallow a new one.
+     */
+    private static function append(string $lines): void
+    {
+        $handle = @fopen(self::path(), 'c+');
+        if ($handle === false) {
+            throw new \RuntimeException('cannot open ' . self::path());
+        }
+        flock($handle, LOCK_EX);
+        try {
+            $size = fstat($handle)['size'];
+            if ($size > 0) {
+                fseek($handle, -1, SEEK_END);
+                $lines = (fread($handle, 1) === "\n" ? '' : "\n") . $lines;
+            }
+            fseek($handle, 0, SEEK_END);
+            if (@fwrite($handle, $lines) !== strlen($lines) || !fflush($handle)) {
+                ftruncate($handle, $size);
                 throw new \RuntimeException('cannot write ' . self::path());
             }
-        } catch (\Throwable $e) {
-            error_log('Chain-head journal: ' . $e->getMessage());
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
         }
     }
 
@@ -92,18 +119,21 @@ class ChainHeadJournal
 
     /**
      * Remove the first bytes of the file (what read() returned), keeping lines appended since.
+     *
+     * @param array $keep entries of the removed part that must stay: the ones still missing from the database
      */
-    public static function trim(int $bytes): void
+    public static function trim(int $bytes, array $keep = []): void
     {
         $handle = $bytes > 0 ? @fopen(self::path(), 'r+') : false;
         if ($handle === false) {
             return;
         }
         flock($handle, LOCK_EX);
-        $rest = (string) stream_get_contents($handle, null, $bytes);
-        ftruncate($handle, 0);
+        $kept = implode('', array_map(fn ($entry) => json_encode($entry) . "\n", $keep)) . stream_get_contents($handle, null, $bytes);
+        // Never longer than the file was, so this needs no disk space
         rewind($handle);
-        fwrite($handle, $rest);
+        fwrite($handle, $kept);
+        ftruncate($handle, strlen($kept));
         fflush($handle);
         flock($handle, LOCK_UN);
         fclose($handle);

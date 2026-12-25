@@ -50,14 +50,19 @@ if (isset($options['reseal'])) {
         refuse("There is no account named {$options['reseal']}.");
     }
     AccountSealService::seal((int) $account['id']);
-    SystemAuditService::record('account_resealed', ['database' => $database, 'target_user_id' => (int) $account['id']]);
+    SystemAuditService::recordOrFail('account_resealed', ['database' => $database, 'target_user_id' => (int) $account['id']]);
     echo "Sealed {$options['reseal']} as it is now.\n";
     exit(0);
 }
 
 // Every account: the first time, or when asked to
 if (isset($options['all']) || !AccountSealService::isEnforced()) {
-    echo 'Accounts sealed: ' . AccountSealService::sealAll() . "\n";
+    try {
+        echo 'Accounts sealed: ' . AccountSealService::sealAll() . "\n";
+    } catch (\RuntimeException $e) {
+        fwrite(STDERR, "FAILED: the sealing could not be recorded in the system audit log, so the seals are not enforced: {$e->getMessage()}\nFix that, then run this command again.\n");
+        exit(1);
+    }
 }
 
 // Whatever fails its seal is listed

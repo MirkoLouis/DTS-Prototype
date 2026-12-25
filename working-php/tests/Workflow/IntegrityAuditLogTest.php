@@ -2,6 +2,7 @@
 
 namespace Tests\Workflow;
 
+use App\Modules\Integrity\AccountSealService;
 use App\Modules\System\SystemAuditService;
 use Tests\Support\HttpClient;
 use Tests\Support\IntegrityAudit;
@@ -69,6 +70,8 @@ class IntegrityAuditLogTest extends TestCase
     public function test_system_overview_shows_damaged_audit_lines(): void
     {
         $this->damageSecondLine();
+        // With a damaged log unsealed accounts are signed out, so this is a database whose accounts are sealed
+        AccountSealService::sealAll();
         $body = $this->overviewAfterCheck();
 
         $this->assertMatchesRegularExpression('/System audit log<\/dt>\s*<dd[^>]*>\s*altered: line 2/', $body);

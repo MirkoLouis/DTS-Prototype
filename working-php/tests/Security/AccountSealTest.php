@@ -2,6 +2,7 @@
 
 namespace Tests\Security;
 
+use App\Modules\System\SystemAuditService;
 use App\Common\Database\Database;
 use App\Modules\Integrity\AccountSealService;
 use App\Modules\Integrity\DigitalSignatureService;
@@ -124,5 +125,34 @@ class AccountSealTest extends TestCase
         $this->assertSame(1, AccountSealService::sealAll(true));
 
         $this->assertSame(['personnel.unit'], AccountSealService::audit()['accounts']);
+    }
+
+    // Without its audit record the sealing is not enforced, so it must not report success; a retry works
+    public function test_sealing_that_cannot_be_recorded_fails_and_can_be_repeated(): void
+    {
+        mkdir(SystemAuditService::path(), 0777, true);
+        try {
+            AccountSealService::sealAll();
+            $this->fail('The sealing reported success without a record.');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('cannot open', $e->getMessage());
+        } finally {
+            rmdir(SystemAuditService::path());
+        }
+        $this->assertFalse(AccountSealService::isEnforced());
+
+        AccountSealService::sealAll();
+        $this->assertTrue(AccountSealService::isEnforced());
+    }
+
+    // A damaged audit log must not switch the seals off
+    public function test_a_damaged_audit_log_keeps_the_seals_enforced(): void
+    {
+        AccountSealService::sealAll();
+        file_put_contents(SystemAuditService::path(), "damaged\n");
+        Database::getInstance()->query("UPDATE users SET role = 'admin' WHERE email = 'cash.unit'");
+
+        $this->assertFalse(AccountSealService::accountIsTrusted($this->account('cash.unit')));
+        $this->assertTrue(AccountSealService::accountIsTrusted($this->account('admin')));
     }
 }

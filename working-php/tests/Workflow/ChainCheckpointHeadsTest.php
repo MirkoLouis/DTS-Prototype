@@ -191,4 +191,68 @@ class ChainCheckpointHeadsTest extends TestCase
         $this->assertSame([$document['id']], (new ChainCheckpointJob())->verifyLatest()['missing_document_ids']);
         $this->assertTrue(SystemAuditService::lookup(ChainCheckpointJob::ALTERED_EVENT, ['file' => basename($newest)])['found']);
     }
+
+    /**
+     * Every missing entry stays on record, not only one per document: bringing one back does not clear the report.
+     */
+    public function test_every_missing_entry_stays_on_record(): void
+    {
+        $db = Database::getInstance();
+        $document = Fixtures::submit();
+        (new ChainCheckpointJob())->create();
+        $old = $this->row($document['id']);
+        Fixtures::advanceTo($document['id'], 'processing');
+        $lost = $db->query('SELECT id, document_id, user_id, action, remarks, previous_hash, hash, signature, seal, document_state_hash, document_snapshot, created_at FROM document_logs WHERE document_id = :id AND id > :last ORDER BY id', [':id' => $document['id'], ':last' => $old['last_log']])->fetchAll();
+        $this->assertCount(2, $lost);
+        $this->rollBack($old);
+
+        sleep(1);
+        (new ChainCheckpointJob())->create();
+        $this->assertCount(2, ChainHeadJournal::read()['entries']);
+
+        // One of the two comes back, whichever it is: the other is still reported
+        foreach ($lost as $entry) {
+            $columns = array_keys($entry);
+            $db->query('INSERT INTO document_logs (' . implode(', ', $columns) . ') VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ')', array_values($entry));
+            sleep(1);
+            (new ChainCheckpointJob())->create();
+            $expected = $entry === end($lost) ? 0 : 1;
+            $this->assertSame($expected, (new ChainCheckpointJob())->verifyLatest()['missing_heads']);
+        }
+        $this->assertSame([], ChainHeadJournal::read()['entries']);
+    }
+
+    /**
+     * A line cut off by a full disk does not swallow the next entry.
+     */
+    public function test_an_entry_after_a_cut_off_line_is_kept(): void
+    {
+        file_put_contents(ChainHeadJournal::path(), '{"ts":');
+
+        $document = Fixtures::submit();
+
+        $this->assertSame([$document['id']], array_column(ChainHeadJournal::read()['entries'], 'document_id'));
+    }
+
+    /**
+     * Two creations never overlap: the second waits for the checkpoint lock.
+     */
+    public function test_creation_holds_the_checkpoint_lock(): void
+    {
+        Fixtures::submit();
+        (new ChainCheckpointJob())->create();
+        $lock = fopen(ChainCheckpointJob::directory() . '/.lock', 'c');
+        $this->assertTrue(flock($lock, LOCK_EX | LOCK_NB), 'The lock is free after a creation.');
+
+        // Another process tries while the lock is held here: it is still waiting when it is looked at
+        $code = 'define("BASE_PATH", ' . var_export(BASE_PATH, true) . '); require BASE_PATH . "/vendor/autoload.php"; (new ' . ChainCheckpointJob::class . '())->create();';
+        $process = proc_open([PHP_BINARY, '-r', $code], [], $pipes, BASE_PATH, array_merge(getenv(), ['APP_ENV' => 'testing']));
+        sleep(2);
+        $this->assertTrue(proc_get_status($process)['running'], 'The creation did not wait for the lock.');
+        flock($lock, LOCK_UN);
+        for ($i = 0; $i < 50 && ($status = proc_get_status($process))['running']; $i++) {
+            usleep(100000);
+        }
+        $this->assertSame(0, $status['exitcode']);
+    }
 }

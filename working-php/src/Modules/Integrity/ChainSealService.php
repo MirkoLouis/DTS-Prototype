@@ -532,7 +532,7 @@ class ChainSealService
         }
 
         // The heads of the documents that were replaced are not reported as deleted
-        SystemAuditService::record(ChainCheckpointJob::SEEDED_EVENT, ['database' => (string) Config::get('database', 'dbname', '')]);
+        SystemAuditService::recordOrFail(ChainCheckpointJob::SEEDED_EVENT, ['database' => (string) Config::get('database', 'dbname', '')]);
 
         return $stats;
     }

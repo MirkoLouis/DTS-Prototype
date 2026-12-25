@@ -87,7 +87,8 @@ class AccountSealService
     {
         // Without a key nothing can be sealed, and document actions are refused anyway
         if (IntegrityKey::isConfigured()) {
-            self::write(...self::rows($userId));
+            // Read and sealed in one transaction, so a change made in between is not sealed with the old values
+            self::inTransaction(fn () => self::write(...self::rows($userId)));
         }
     }
 
@@ -97,6 +98,7 @@ class AccountSealService
      * With $onlyMissing only rows without a seal are sealed (after restoring a backup from before the seals), nothing is recorded.
      *
      * @return int number of accounts sealed
+     * @throws \RuntimeException when the sealing cannot be recorded, so nothing is enforced yet: run it again
      */
     public static function sealAll(bool $onlyMissing = false): int
     {
@@ -112,7 +114,7 @@ class AccountSealService
             $sealed = count($accounts);
         });
         if (!$onlyMissing) {
-            SystemAuditService::record(self::SEALED_EVENT, ['database' => self::databaseName(), 'accounts' => $sealed]);
+            SystemAuditService::recordOrFail(self::SEALED_EVENT, ['database' => self::databaseName(), 'accounts' => $sealed]);
         }
 
         return $sealed;
@@ -140,10 +142,17 @@ class AccountSealService
 
     /**
      * Whether the accounts of this database are recorded as sealed (decided outside the database, like the document seals).
+     *
+     * An audit log that does not verify counts as sealed: a damaged line may be the one that recorded it.
      */
     public static function isEnforced(): bool
     {
-        return IntegrityKey::isConfigured() && SystemAuditService::lookup(self::SEALED_EVENT, ['database' => self::databaseName()])['found'];
+        if (!IntegrityKey::isConfigured()) {
+            return false;
+        }
+        $answer = SystemAuditService::lookup(self::SEALED_EVENT, ['database' => self::databaseName()]);
+
+        return !$answer['verified'] || $answer['found'];
     }
 
     /**

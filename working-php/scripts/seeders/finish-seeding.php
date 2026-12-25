@@ -16,6 +16,6 @@ use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\Jobs\ChainCheckpointJob;
 use App\Modules\System\SystemAuditService;
 
-SystemAuditService::record(ChainCheckpointJob::SEEDED_EVENT, ['database' => (string) Config::get('database', 'dbname', '')]);
+SystemAuditService::recordOrFail(ChainCheckpointJob::SEEDED_EVENT, ['database' => (string) Config::get('database', 'dbname', '')]);
 ChainSealService::sealExisting();
 echo 'Accounts sealed: ' . AccountSealService::sealAll() . "\n";

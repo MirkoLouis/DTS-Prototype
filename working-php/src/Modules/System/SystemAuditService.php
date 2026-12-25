@@ -88,8 +88,12 @@ class SystemAuditService
             // A previous write that was cut off mid-line must not swallow this entry
             $prefix = self::endsWithNewline($handle) ? '' : "\n";
 
+            // A full disk can store only part of the line: take that part back, so no half entry stays behind
+            $size = fstat($handle)['size'];
+            $bytes = $prefix . $line . "\n";
             fseek($handle, 0, SEEK_END);
-            if (fwrite($handle, $prefix . $line . "\n") === false || !fflush($handle)) {
+            if (@fwrite($handle, $bytes) !== strlen($bytes) || !fflush($handle)) {
+                ftruncate($handle, $size);
                 throw new \RuntimeException('entry could not be written (is the disk full?)');
             }
         } finally {

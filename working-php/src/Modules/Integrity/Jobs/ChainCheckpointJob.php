@@ -52,15 +52,39 @@ class ChainCheckpointJob
      * Write a new checkpoint of all chain heads and return its file path.
      *
      * The last checkpoint and the journal are compared with the database first; a head that is missing keeps its place in
-     * the new checkpoint instead of the document's current head.
+     * the new checkpoint instead of the document's current head. Missing entries of the journal stay in the journal too,
+     * because a checkpoint holds one head per document.
+     *
+     * One creation at a time (worker, export, command line): the journal is trimmed by the size read at the start.
      *
      * @param bool $acceptMissing drop the missing heads after all (an administrator has looked into them)
      */
     public function create(bool $acceptMissing = false): string
     {
+        if (!is_dir(self::directory())) {
+            mkdir(self::directory(), 0755, true);
+        }
+        $lock = fopen(self::directory() . '/.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            throw new \RuntimeException('The checkpoint folder could not be locked.');
+        }
+        try {
+            return $this->createLocked($acceptMissing);
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /**
+     * The work of create(), while the checkpoint lock is held.
+     */
+    private function createLocked(bool $acceptMissing): string
+    {
         ChainHeadJournal::flush();
         $journal = ChainHeadJournal::read();
-        $missing = $this->unexplainedMissingHeads($journal['entries']);
+        $missingHeads = $this->unexplainedMissingHeads($journal['entries']);
+        $missing = self::firstByDocument($missingHeads);
         if ($missing !== []) {
             SystemAuditService::record($acceptMissing ? self::ACCEPTED_EVENT : self::MISSING_EVENT, [
                 'documents' => count($missing),
@@ -93,24 +117,23 @@ class ChainCheckpointJob
         $root = hash('sha256', json_encode($heads, self::JSON_FLAGS));
         $signature = DigitalSignatureService::signAsSystem("checkpoint|{$createdAt}|{$root}");
 
-        // Write the checkpoint file
-        if (!is_dir(self::directory())) {
-            mkdir(self::directory(), 0755, true);
-        }
+        // Write the checkpoint file under another name first, so an incomplete one never counts as a checkpoint
         $path = self::directory() . '/checkpoint-' . str_replace([' ', ':'], ['_', ''], $createdAt) . '.json';
-        $written = file_put_contents($path, json_encode([
+        $contents = json_encode([
             'created_at' => $createdAt,
             'document_count' => count($heads),
             'root' => $root,
             'signature' => $signature,
             'heads' => $heads
-        ], self::JSON_FLAGS | JSON_PRETTY_PRINT));
-        if ($written === false) {
+        ], self::JSON_FLAGS | JSON_PRETTY_PRINT);
+        if (@file_put_contents($path . '.tmp', $contents) !== strlen($contents) || !rename($path . '.tmp', $path)) {
+            @unlink($path . '.tmp');
             throw new \RuntimeException("The checkpoint could not be written to {$path}.");
         }
 
-        // The checkpoint now holds what the journal lines recorded
-        ChainHeadJournal::trim($journal['bytes']);
+        // The checkpoint now holds what the journal lines recorded, except the entries that are missing
+        $stillMissing = $acceptMissing ? [] : array_filter($missingHeads, fn ($head) => $head['journaled']);
+        ChainHeadJournal::trim($journal['bytes'], array_map(fn ($head) => array_intersect_key($head, ['ts' => 1, 'document_id' => 1, 'hash' => 1]), array_values($stillMissing)));
 
         return $path;
     }
@@ -120,7 +143,7 @@ class ChainCheckpointJob
      * before the newest restore or reseed.
      *
      * @param array $journalEntries the entries of ChainHeadJournal::read()
-     * @return array<int, string> document id => the missing hash
+     * @return array<int, array{ts: string, document_id: int, hash: string, journaled: bool}>
      */
     private function unexplainedMissingHeads(array $journalEntries): array
     {
@@ -129,7 +152,7 @@ class ChainCheckpointJob
             $checkpoint = json_decode((string) file_get_contents($path), true);
             if (is_array($checkpoint) && self::isIntact($checkpoint)) {
                 foreach ($checkpoint['heads'] as $documentId => $hash) {
-                    $recorded[] = ['ts' => $checkpoint['created_at'], 'document_id' => (int) $documentId, 'hash' => $hash];
+                    $recorded[] = ['ts' => $checkpoint['created_at'], 'document_id' => (int) $documentId, 'hash' => $hash, 'journaled' => false];
                 }
                 break;
             }
@@ -138,7 +161,8 @@ class ChainCheckpointJob
         }
 
         $replacedAt = $this->lastReplacedAt();
-        $recorded = array_filter([...$recorded, ...$journalEntries], fn ($head) => self::time($head['ts']) > $replacedAt);
+        $journaled = array_map(fn ($entry) => $entry + ['journaled' => true], $journalEntries);
+        $recorded = array_filter([...$recorded, ...$journaled], fn ($head) => self::time($head['ts']) > $replacedAt);
 
         return self::missingHeads($recorded);
     }
@@ -171,7 +195,7 @@ class ChainCheckpointJob
      * Which of the given heads are not in document_logs any more.
      *
      * @param array<int, array{document_id: int, hash: string}> $heads
-     * @return array<int, string> document id => its first missing hash
+     * @return array the missing ones, unchanged and in the same order
      */
     private static function missingHeads(array $heads): array
     {
@@ -189,12 +213,27 @@ class ChainCheckpointJob
             }
             foreach ($chunk as $head) {
                 if (!isset($found[$head['document_id'] . '|' . $head['hash']])) {
-                    $missing[(int) $head['document_id']] ??= $head['hash'];
+                    $missing[] = $head;
                 }
             }
         }
 
         return $missing;
+    }
+
+    /**
+     * Document id => hash of its first head in the list.
+     *
+     * @return array<int, string>
+     */
+    private static function firstByDocument(array $heads): array
+    {
+        $first = [];
+        foreach ($heads as $head) {
+            $first[(int) $head['document_id']] ??= $head['hash'];
+        }
+
+        return $first;
     }
 
     /**
@@ -267,7 +306,7 @@ class ChainCheckpointJob
         $journalEntries = ChainHeadJournal::read()['entries'];
         $path = $this->newestPath();
         if ($path === null) {
-            $missing = self::missingHeads($journalEntries);
+            $missing = self::firstByDocument(self::missingHeads($journalEntries));
 
             return $missing === [] ? null : [
                 'file' => null,
@@ -298,7 +337,7 @@ class ChainCheckpointJob
         foreach ($heads as $documentId => $hash) {
             $recorded[] = ['document_id' => (int) $documentId, 'hash' => $hash];
         }
-        $missing = self::missingHeads($recorded);
+        $missing = self::firstByDocument(self::missingHeads($recorded));
         $result['missing_heads'] = count($missing);
         $result['missing_document_ids'] = array_slice(array_keys($missing), 0, self::MAX_LISTED_IDS);
 
