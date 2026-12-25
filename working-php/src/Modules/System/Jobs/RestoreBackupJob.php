@@ -102,10 +102,12 @@ class RestoreBackupJob
             : 'php scripts/seal-chains.php';
         // Restored chain seals on the old version (v1) are upgraded here, by the same code as --upgrade-chain-seals
         $seals = $this->upgradeRestoredChainSeals();
-        // Accounts in a backup from before the account seals would otherwise be locked out
-        if (IntegrityKey::isConfigured()) {
+        // Accounts in a backup from before the account seals would otherwise be locked out. In a later backup a missing seal was removed
+        if (AccountSealService::predatesSealing($manifest)) {
             AccountSealService::sealAll(true);
         }
+        $accountSeals = AccountSealService::audit();
+        $changedAccounts = array_values(array_unique([...$accountSeals['accounts'], ...$accountSeals['keys']]));
         // Without this record the next checkpoints report the entries the restore removed; the restore itself has happened
         $recorded = true;
         $record = [
@@ -117,7 +119,7 @@ class RestoreBackupJob
             'documents_after' => $after['documents'],
             'logs_before' => $before['logs'],
             'logs_after' => $after['logs'],
-        ] + ($notices !== [] ? ['migration_notices' => $notices] : []) + ($unsealed > 0 ? ['unsealed_documents' => $unsealed, 'sealing_required' => true, 'seal_command' => $sealCommand] : [])
+        ] + ($changedAccounts !== [] ? ['changed_accounts' => $changedAccounts] : []) + ($notices !== [] ? ['migration_notices' => $notices] : []) + ($unsealed > 0 ? ['unsealed_documents' => $unsealed, 'sealing_required' => true, 'seal_command' => $sealCommand] : [])
             + ($seals !== [] ? ['chain_seals_upgraded' => $seals['upgraded'], 'chain_seals_left_untouched' => $seals['left_untouched']] + ($seals['refused'] !== null ? ['chain_seal_upgrade_refused' => $seals['refused']] : []) : []);
         try {
             SystemAuditService::recordOrFail('backup_restored', $record);
@@ -135,8 +137,9 @@ class RestoreBackupJob
                 . ($notices !== [] ? ' Migration notice: ' . implode(' ', $notices) : '')
                 . ($unsealed > 0 ? " {$unsealed} restored document(s) are not sealed: actions on them are refused until an administrator seals them (run the Integrity Check, then seal them from its results on System Overview)." : '')
                 . $this->chainSealUpgradeMessage($seals)
+                . ($changedAccounts !== [] ? ' ' . count($changedAccounts) . ' restored account(s) do not match their seal: check them with php scripts/seal-accounts.php.' : '')
                 . ($recorded ? '' : ' The restore could not be recorded in the system audit log, so the Integrity Check will report the entries it removed as missing until they are accepted (php scripts/create-checkpoint.php --accept-missing).'),
-            $lost > 0 || $unsealed > 0 || $this->chainSealUpgradeNeedsReview($seals) || $notices !== [] || !$recorded ? 'warning' : 'success'
+            $lost > 0 || $unsealed > 0 || $this->chainSealUpgradeNeedsReview($seals) || $notices !== [] || $changedAccounts !== [] || !$recorded ? 'warning' : 'success'
         );
     }
 

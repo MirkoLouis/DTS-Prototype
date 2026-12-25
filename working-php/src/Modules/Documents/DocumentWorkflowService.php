@@ -7,6 +7,7 @@ use App\Modules\Integrity\DigitalSignatureService;
 use App\Modules\Integrity\ChainSealService;
 use App\Modules\Integrity\ChainVerificationService;
 use App\Modules\Integrity\DocumentNotSealedException;
+use App\Modules\Integrity\SigningKeyNotVerifiedException;
 use App\Modules\System\SystemAuditService;
 use App\Modules\Integrity\ChainHeadJournal;
 use App\Modules\Integrity\HashChainService;
@@ -608,7 +609,7 @@ class DocumentWorkflowService
 
         $problem = $log ? $this->restorePointProblem($document, $log) : 'the document has no regular log entry';
         $logs = $db->query('SELECT * FROM document_logs WHERE document_id = :id ORDER BY id', [':id' => $document['id']])->fetchAll();
-        $problem ??= ChainVerificationService::entriesProblem($logs, true);
+        $problem ??= ChainVerificationService::entriesProblem($logs, true, true);
         if ($problem !== null) {
             SystemAuditService::record('recovery_refused', [
                 'document_id' => (int) $document['id'],
@@ -616,6 +617,10 @@ class DocumentWorkflowService
                 'entry_id' => $log ? (int) $log['id'] : null,
                 'reason' => $problem,
             ]);
+            // Nothing is wrong with the document: it can be recovered once the signing key is back
+            if (ChainVerificationService::onlySignaturesFail($logs)) {
+                throw new SigningKeyNotVerifiedException();
+            }
             throw new Exception("The log of this document cannot be trusted for recovery ({$problem}). The document can only be fixed by restoring a backup. Nothing was changed.");
         }
 

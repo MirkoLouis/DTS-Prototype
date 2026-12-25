@@ -143,10 +143,13 @@ class IntegrityCheckJob
                 $docChunkSize = 2000;
                 
                 while (true) {
+                    // One snapshot for the documents and their entries: an action finished between the two reads is not a mismatch
+                    $db->getConnection()->beginTransaction();
                     $docsStmt = $db->query("SELECT * FROM documents WHERE id > :last_id ORDER BY id ASC LIMIT " . $docChunkSize, ['last_id' => $lastDocId]);
                     $docsChunk = $docsStmt->fetchAll();
                     
                     if (empty($docsChunk)) {
+                        $db->getConnection()->commit();
                         break;
                     }
                     
@@ -156,6 +159,9 @@ class IntegrityCheckJob
                     // Fetch all logs for this chunk of documents
                     $logsStmt = $db->query("SELECT dl.* FROM document_logs dl WHERE dl.document_id IN ($placeholders) ORDER BY dl.document_id ASC, dl.id ASC", $docIds);
                     $logsChunk = $logsStmt->fetchAll();
+                    $db->getConnection()->commit();
+                    // Read the keys after the entries, so a key created during the check is known
+                    DigitalSignatureService::clearKeyCache();
 
                     // Group logs by document ID
                     $logsByDoc = [];
@@ -231,7 +237,8 @@ class IntegrityCheckJob
                             if ($sealStatus === ChainSealService::SEAL_OLD_VERSION || $sealStatus === ChainSealService::SEAL_OLD_VERSION_LOG_FAILED) {
                                 $oldVersionChainSealsCount++;
                             }
-                            $chainSealFailed = $sealStatus === ChainSealService::SEAL_MISMATCH;
+                            // A document without entries on a sealed database was written, or emptied, outside the application
+                            $chainSealFailed = $sealStatus === ChainSealService::SEAL_MISMATCH || ($docLogs === [] && $databaseSealed);
                         }
                         if ($chainSealFailed) {
                             $invalidChainSealsCount++;
@@ -375,6 +382,9 @@ class IntegrityCheckJob
             $this->reportScheduledCheck($results);
 
         } catch (\Throwable $e) {
+            if ($db->getConnection()->inTransaction()) {
+                $db->getConnection()->rollBack();
+            }
             // A cancelled check stopped on purpose: it stays cancelled
             $db->query("UPDATE integrity_checks SET status = 'failed', error_message = :err, updated_at = NOW() WHERE id = :id AND status <> 'cancelled'", [
                 'err' => $e->getMessage(),

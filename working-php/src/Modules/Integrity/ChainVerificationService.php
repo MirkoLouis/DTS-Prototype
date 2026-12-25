@@ -106,8 +106,10 @@ class ChainVerificationService
 
     /**
      * The first problem in the entries themselves (see verifyChain), or null; the live row is not looked at.
+     *
+     * @param bool $requireSeals also report an entry without a seal (on a document that is already sealed)
      */
-    public static function entriesProblem(array $logs, bool $checkSeals): ?string
+    public static function entriesProblem(array $logs, bool $checkSeals, bool $requireSeals = false, bool $checkSignatures = true): ?string
     {
         $expectedPrevious = HashChainService::GENESIS_HASH;
         foreach ($logs as $log) {
@@ -118,7 +120,7 @@ class ChainVerificationService
             if (!$checks['link']) {
                 return "entry {$log['id']} is not linked to the entry before it";
             }
-            if (!$checks['signature']) {
+            if ($checkSignatures && !$checks['signature']) {
                 return "entry {$log['id']} has an invalid signature";
             }
 
@@ -128,6 +130,9 @@ class ChainVerificationService
             if ($snapshotCheckable && !self::snapshotMatchesStateHash($log['document_snapshot'], $log['document_state_hash'])) {
                 return "the snapshot of entry {$log['id']} does not match its state hash";
             }
+            if ($requireSeals && ((string) ($log['seal'] ?? '')) === '') {
+                return "entry {$log['id']} has no seal";
+            }
             if ($checkSeals && ((string) ($log['seal'] ?? '')) !== '' && !ChainSealService::entrySealIsValid($log)) {
                 return "entry {$log['id']} has an invalid seal";
             }
@@ -135,6 +140,15 @@ class ChainVerificationService
         }
 
         return null;
+    }
+
+    /**
+     * Whether the entries verify in every way but a signature. The seals prove the application wrote them, so the fault is
+     * in a signing key and not in the document.
+     */
+    public static function onlySignaturesFail(array $logs): bool
+    {
+        return self::entriesProblem($logs, true, true, false) === null && self::entriesProblem($logs, true, true) !== null;
     }
 
     /**

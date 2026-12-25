@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/MirkoLouis/DTS-Prototype/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MirkoLouis/DTS-Prototype/ci.yml?branch=main&label=CI&style=flat" alt="CI status"></a>
-  <img src="https://img.shields.io/badge/version-2.7.26-blue?style=flat" alt="Version 2.7.26">
+  <img src="https://img.shields.io/badge/version-2.7.27-blue?style=flat" alt="Version 2.7.27">
   <img src="https://img.shields.io/badge/PHP-8.3%E2%80%938.5-777bb4?style=flat" alt="PHP 8.3 to 8.5">
   <img src="https://img.shields.io/badge/platform-web%20%7C%20Linux%20server-lightgrey?style=flat" alt="Platform: web, Linux server">
 </p>

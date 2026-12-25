@@ -40,7 +40,7 @@ if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE
     $existing = \App\Common\Config\Config::get('app', 'system_signing_secret', '');
 
     if ($existing !== '' && !$force) {
-        echo "System signing key already present in .env (use --force to replace it; old logs will then fail verification).\n";
+        echo "System signing key already present in .env (use --force to replace it; actions on every document the old key signed are then refused until the old key is back).\n";
         exit(0);
     }
 
