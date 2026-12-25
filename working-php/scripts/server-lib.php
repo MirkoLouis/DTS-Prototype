@@ -220,6 +220,20 @@ function startWorker(string $consolePath, string $logFile): void {
 }
 
 /**
+ * The watchdog's line for one check: a warning while no worker runs, a confirmation once a restarted one is found, otherwise null.
+ *
+ * @param list<int> $pids    running workers found by this check
+ * @param bool      $wasDown whether the previous check found none and started one
+ */
+function workerStatusLine(array $pids, bool $wasDown): ?string {
+    if ($pids === []) {
+        return "⚠️  Queue worker is not running; restarting it (see storage/logs/worker.log)...\n";
+    }
+
+    return $wasDown ? "✅ Queue worker restarted successfully (PID {$pids[0]}).\n" : null;
+}
+
+/**
  * Stop every running worker for the given console.php path (SIGTERM lets it finish the current job).
  */
 function stopWorker(string $consolePath): void {

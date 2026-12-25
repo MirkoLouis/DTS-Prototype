@@ -55,6 +55,12 @@ class SecurityHeaders
         'X-Content-Type-Options' => 'nosniff',
         // The Referer is sent to this origin only, never to another site
         'Referrer-Policy' => 'same-origin',
+        // Device access: the camera for this origin only (QR scanning), microphone and location for nobody
+        'Permissions-Policy' => 'camera=(self), microphone=(), geolocation=()',
+        // A page of another site that opens this one, or is opened by it, gets no reference to its window
+        'Cross-Origin-Opener-Policy' => 'same-origin',
+        // Pages of other sites cannot load this site's files or responses
+        'Cross-Origin-Resource-Policy' => 'same-origin',
     ];
 
     // Headers that tell visitors which software runs the server (removed from every response)

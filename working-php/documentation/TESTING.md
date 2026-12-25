@@ -138,13 +138,13 @@ You do not create the database by hand: `TestLifecycle` (called from `tests/boot
 | `test:account-password` | Self-service password change with lockout, the default-password reminder, and the 10-character rule for passwords and Security PINs. |
 | `test:pjax-redirect` | A redirect during in-app navigation is announced in X-PJAX-Location instead of being followed, so its flash message survives. |
 | `test:nginx-error-page` | The static gateway error page exists, is self-contained, satisfies the Content Security Policy, and every NGINX config routes 502, 503 and 504 to it (live NGINX not exercised). |
-| `test:nginx-security-headers` | The NGINX template adds the same headers once (policy text generated from the PHP constant), hides PHP's copy, sets server_tokens off, passes nginx -t and, run as a temporary instance, answers static files and the gateway page with the headers. |
+| `test:nginx-security-headers` | The NGINX template adds the same headers once (policy text generated from the PHP constant), hides PHP's copy, sets server_tokens off, allows only TLS ciphers with forward secrecy, passes nginx -t and, run as a temporary instance, answers static files and the gateway page with the headers. |
 | `test:safe-redirect` | Redirect targets from headers or scripts are reduced to a local path and query, or refused; the Referer fallback; the shared relative-path check. |
 | `test:error-page` | Error pages and JSON for 403, 404, 419, 429, 500, 503 and other statuses with the right back link and Retry-After; every status the application produces (403, 404, 419, 429, 500) is reached by a real request and shown as the shared page, and the unproduced ones (405, 503) are a checked reserved set; a real 500 shows no exception text or paths; a failing request redirects back only to a same-host Referer (a failing GET without one shows the 500 page, a failing POST redirects back), and partial output is discarded. |
 | `test:credential-reset` | An admin resets a user's sign-in password, Security PIN or both after entering their own Security PIN; each reset is recorded in the audit log. |
 | `test:system-audit-service` | The system audit log chains its entries with a keyed MAC; edited, removed and reordered lines are detected. |
 | `test:integrity-audit-log` | The integrity check verifies the system audit log; System Overview shows it intact or names the altered lines. |
-| `test:worker-watchdog` | The dev worker watchdog finds the worker process, also after its re-exec. |
+| `test:worker-watchdog` | The dev worker watchdog finds the worker process, also after its re-exec, and confirms a restart once it has succeeded. |
 | `test:seeder-duplicate-retry` | The fast seeder recovers from duplicate tracking codes, ignores the test override outside testing, and does not touch real sessions or the response cache. |
 | `test:seal-freshly-seeded` | Seeded data is sealed even when the system audit log already records the database as sealed; nothing is left unsealed. |
 | `test:seeder-sealed-database` | A second run of the fast seeder, on a database the first run recorded as sealed, still seals every entry and document. |

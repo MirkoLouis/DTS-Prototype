@@ -67,4 +67,13 @@ class WorkerWatchdogTest extends TestCase
         $pid = $this->spawn(['php', $this->script]);
         $this->assertSame([$pid], workerPids($this->script));
     }
+
+    // One warning per failed check, one confirmation once the restarted worker is found, and nothing while it keeps running
+    public function test_status_lines_report_the_restart_and_its_success_once(): void
+    {
+        $this->assertNull(workerStatusLine([41], false), 'a running worker is not reported');
+        $this->assertStringContainsString('Queue worker is not running; restarting it', workerStatusLine([], false));
+        $this->assertStringContainsString('Queue worker is not running; restarting it', workerStatusLine([], true), 'a restart that failed is reported again');
+        $this->assertStringContainsString('Queue worker restarted successfully (PID 42)', workerStatusLine([42], true));
+    }
 }

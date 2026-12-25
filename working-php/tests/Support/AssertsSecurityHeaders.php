@@ -19,6 +19,9 @@ trait AssertsSecurityHeaders
         'x-frame-options' => 'DENY',
         'x-content-type-options' => 'nosniff',
         'referrer-policy' => 'same-origin',
+        'permissions-policy' => 'camera=(self), microphone=(), geolocation=()',
+        'cross-origin-opener-policy' => 'same-origin',
+        'cross-origin-resource-policy' => 'same-origin',
     ];
 
     // Headers a response must never carry: report-only mode is over, HSTS is deliberately not sent (the site runs on a

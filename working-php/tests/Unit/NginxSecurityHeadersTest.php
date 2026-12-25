@@ -70,7 +70,7 @@ class NginxSecurityHeadersTest extends TestCase
         return [$outside, $matches[0]];
     }
 
-    // The four headers are added with "always" at server level, with the policy text of the PHP constant
+    // The headers are added with "always" at server level, with the policy text of the PHP constant
     public function test_rendered_config_adds_every_header_with_the_php_policy(): void
     {
         $config = $this->rendered();
@@ -80,7 +80,7 @@ class NginxSecurityHeadersTest extends TestCase
             $this->assertStringContainsString("add_header {$name} \"{$value}\" always;", $config, $name);
         }
         $this->assertStringContainsString(SecurityHeaders::POLICY, $config);
-        $this->assertCount(4, SecurityHeaders::HEADERS);
+        $this->assertCount(7, SecurityHeaders::HEADERS);
 
         // The template itself carries placeholders, the rendered text none
         $this->assertStringContainsString('__SECURITY_HEADERS__', $this->template());
@@ -345,5 +345,25 @@ class NginxSecurityHeadersTest extends TestCase
         [$status, $headers] = $this->request($port, '/.env');
         $this->assertSame(403, $status);
         $this->assertSecurityHeadersOnce($headers, 'NGINX 403');
+    }
+
+    // TLS 1.2 offers only suites with forward secrecy and authenticated encryption, so a stolen server key cannot decrypt recorded traffic
+    public function test_tls_allows_only_forward_secret_authenticated_ciphers(): void
+    {
+        $config = $this->rendered();
+        $this->assertMatchesRegularExpression('/^\s*ssl_protocols\s+TLSv1\.2 TLSv1\.3;$/m', $config);
+        $this->assertSame(1, preg_match_all('/^\s*ssl_ciphers\s+(\S+);$/m', $config, $matches));
+
+        // Expand the list the way NGINX does: OpenSSL decides which suites a name like HIGH stands for
+        $process = proc_open(['openssl', 'ciphers', '-tls1_2', '-s', $matches[1][0]], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $this->assertIsResource($process);
+        $suites = trim((string) stream_get_contents($pipes[1]));
+        $errors = (string) stream_get_contents($pipes[2]);
+        $this->assertSame(0, proc_close($process), $errors);
+        $this->assertNotSame('', $suites);
+
+        // The suites of TLS 1.3 (TLS_...) always have both properties
+        $weak = array_filter(explode(':', $suites), fn (string $suite) => !preg_match('/^(TLS_|ECDHE-.*(GCM|CHACHA20))/', $suite));
+        $this->assertSame([], array_values($weak));
     }
 }
