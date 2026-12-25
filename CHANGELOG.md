@@ -33,6 +33,7 @@ All notable changes to this project will be documented in this file.
 
 ### Tests
 - `AccountSealTest` (`composer run test:account-seal`), and new cases in `QueueServiceTest`, `ChainCheckpointHeadsTest`, `UnfreezeStatusTest`, `SealUnsealedJobTest`, `SessionRefreshTest`, `UserDeactivationTest`, `UserServiceTest` and `WorkerScheduleTest`.
+- The shared-data system test (`composer run test:system`) checks that every wrong-department attempt is recorded as one refused action on its own document, and that the system audit log holds no other event.
 
 ## 2026-12-18
 

@@ -51,6 +51,9 @@ class SystemTest extends TestCase
     // Events scripts/seal-chains.php writes on a database without documents, in order
     private const EXPECTED_AUDIT_EVENTS = ['database_sealed', 'chain_seals_upgraded', 'chain_seals_written'];
 
+    // Event DocumentWorkflowService records for each refused document action
+    private const REFUSED_ACTION_EVENT = 'document_action_refused';
+
     // The system test run: setup, lifecycle, verification
     public function test_shared_data_system_run(): void
     {
@@ -237,7 +240,7 @@ class SystemTest extends TestCase
         $this->assertNotNull($results['checkpoint'], 'The checkpoint written before the audit was not read.');
         $this->assertSame(0, (int) $results['checkpoint']['missing_heads'], 'checkpoint missing_heads');
         $this->assertTrue($results['checkpoint']['file_intact']);
-        $this->assertAuditLogVerifies($results);
+        $this->assertAuditLogVerifies($results, $lifecycle);
         $this->assertSame([], TamperDetection::flaggedDocuments($results));
 
         [$signaturesChecked, $signaturesFailed] = $this->checkSignatures();
@@ -512,9 +515,12 @@ class SystemTest extends TestCase
     /**
      * The system audit log verifies and holds exactly the events scripts/seal-chains.php wrote on the empty database in
      * Phase 0: the first sealing (naming the test database, with no document sealed), the upgrade record and the sealing
-     * run. The audit results also say the database is sealed. A later entry would be an event this run does not expect.
+     * run. After them come only the wrong-department attempts of Phase 1, one refusal each on the document it was made on.
+     * The audit results also say the database is sealed. Any other entry would be an event this run does not expect.
+     *
+     * @param list<array{id: int, tracking_code: string, steps: int, refusals: int, signed_actions: int}> $lifecycle
      */
-    private function assertAuditLogVerifies(array $results): void
+    private function assertAuditLogVerifies(array $results, array $lifecycle): void
     {
         $auditLog = $results['audit_log'];
         $this->assertTrue($auditLog['keyed'], 'The audit log is not keyed.');
@@ -522,10 +528,21 @@ class SystemTest extends TestCase
         $this->assertTrue($results['database_sealed'], 'The audit results do not record the database as sealed.');
 
         $entries = array_map(fn(string $line) => json_decode($line, true), array_values(array_filter(explode("\n", (string) file_get_contents(SystemAuditService::path())), 'strlen')));
-        $this->assertSame(self::EXPECTED_AUDIT_EVENTS, array_column($entries, 'event'));
         $this->assertCount((int) $auditLog['entries'], $entries);
+        $setupEntries = array_slice($entries, 0, count(self::EXPECTED_AUDIT_EVENTS));
+        $this->assertSame(self::EXPECTED_AUDIT_EVENTS, array_column($setupEntries, 'event'));
         $this->assertSame((string) Config::get('database', 'dbname'), $entries[0]['data']['database']);
         $this->assertSame(0, $entries[0]['data']['documents_sealed']);
+
+        // Every later event is a refused "process" action, as many per document as the run made attempts on it
+        $refused = array_slice($entries, count(self::EXPECTED_AUDIT_EVENTS));
+        $this->assertSame([], array_values(array_diff(array_column($refused, 'event'), [self::REFUSED_ACTION_EVENT])), 'The audit log holds an unexpected event.');
+        $this->assertSame([], array_values(array_diff(array_column(array_column($refused, 'data'), 'action'), ['process'])), 'An action other than "process" was refused.');
+        $this->assertEquals(
+            array_filter(array_column($lifecycle, 'refusals', 'id')),
+            array_count_values(array_column(array_column($refused, 'data'), 'document_id')),
+            'Every wrong-department attempt is recorded once, on its own document.'
+        );
     }
 
     /**
