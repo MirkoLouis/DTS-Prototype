@@ -250,6 +250,19 @@ class QueueServiceTest extends TestCase
         $this->assertStringContainsString('more than a day', $this->refusal($job));
     }
 
+    // A report its owner cancelled stays cancelled when its job expires, without a notification
+    public function test_an_expired_cancelled_report_stays_cancelled(): void
+    {
+        $db = Database::getInstance();
+        $user = $this->fx['users']['records.unit'];
+        $db->query("INSERT INTO report_jobs (id, user_id, status) VALUES ('report-3', :u, 'cancelled')", [':u' => $user]);
+
+        $this->refuseAsExpired(GenerateReportJob::class, ['report-3', $user, []]);
+
+        $this->assertSame('cancelled', $db->query("SELECT status FROM report_jobs WHERE id = 'report-3'")->fetchColumn());
+        $this->assertSame(0, (int) $db->query('SELECT COUNT(*) FROM notifications WHERE user_id = :u', [':u' => $user])->fetchColumn());
+    }
+
     // An expired report is marked failed and its requester is told, so the page stops waiting
     public function test_an_expired_report_is_marked_failed(): void
     {

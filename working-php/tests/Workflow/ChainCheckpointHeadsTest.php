@@ -128,6 +128,35 @@ class ChainCheckpointHeadsTest extends TestCase
     }
 
     /**
+     * Entries written while an older one is missing are remembered too: swapping them for the missing ones is reported.
+     */
+    public function test_entries_written_while_one_is_missing_stay_on_record(): void
+    {
+        $db = Database::getInstance();
+        $document = Fixtures::submit();
+        $old = $this->row($document['id']);
+        Fixtures::advanceTo($document['id'], 'processing');
+        $first = $db->query('SELECT * FROM document_logs WHERE document_id = :id AND id > :last ORDER BY id', [':id' => $document['id'], ':last' => $old['last_log']])->fetchAll();
+        (new ChainCheckpointJob())->create();
+
+        // Rolled back, then the document moves on with other entries, which the next checkpoint sees
+        $this->rollBack($old);
+        sleep(1);
+        Fixtures::advanceTo($document['id'], 'processing');
+        (new ChainCheckpointJob())->create();
+        $this->assertSame([$document['id']], (new ChainCheckpointJob())->verifyLatest()['missing_document_ids']);
+
+        // The first entries come back in place of the later ones
+        $this->rollBack($old);
+        foreach ($first as $log) {
+            unset($log['action_category']); // generated column
+            $db->query('INSERT INTO document_logs (' . implode(', ', array_keys($log)) . ') VALUES (' . implode(', ', array_fill(0, count($log), '?')) . ')', array_values($log));
+        }
+
+        $this->assertSame([$document['id']], (new ChainCheckpointJob())->verifyLatest()['missing_document_ids']);
+    }
+
+    /**
      * A checkpoint empties the journal and covers what it held.
      */
     public function test_a_checkpoint_replaces_the_journal(): void

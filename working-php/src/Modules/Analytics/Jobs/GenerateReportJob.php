@@ -113,14 +113,17 @@ class GenerateReportJob
     }
 
     /**
-     * Mark the report failed and tell the requester.
+     * Mark the report failed and tell the requester; a report the requester cancelled stays cancelled.
      */
     private function fail(string $message): void
     {
-        Database::getInstance()->query("UPDATE report_jobs SET status = 'failed', error_message = :err, updated_at = NOW() WHERE id = :id", [
+        $failed = Database::getInstance()->query("UPDATE report_jobs SET status = 'failed', error_message = :err, updated_at = NOW() WHERE id = :id AND status <> 'cancelled'", [
             'err' => $message,
             'id' => $this->reportJobId
         ]);
+        if ($failed->rowCount() === 0) {
+            return;
+        }
 
         $notifService = new \App\Modules\Notifications\NotificationService();
         $notifService->notifyUser(

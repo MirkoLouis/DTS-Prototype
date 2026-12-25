@@ -5,6 +5,7 @@ namespace Tests\Workflow;
 use App\Common\Database\Database;
 use App\Common\Security\IntegrityKey;
 use App\Modules\Integrity\ChainSealService;
+use App\Modules\System\SystemAuditService;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\Fixtures;
 use Tests\Support\IntegrityAudit;
@@ -54,6 +55,28 @@ class SealChainsScriptTest extends TestCase
             $db->query('SELECT id, seal FROM document_logs ORDER BY id')->fetchAll(),
             $db->query('SELECT id, chain_seal FROM documents ORDER BY id')->fetchAll(),
         ];
+    }
+
+    // Without its record in the audit log a removed seal would not count as tampering, so the script must not report success
+    public function test_a_first_sealing_that_cannot_be_recorded_fails(): void
+    {
+        $this->unsealedDocuments();
+        @unlink(SystemAuditService::path());
+        // A directory where the log file should be makes every write fail
+        mkdir(SystemAuditService::path(), 0777, true);
+        try {
+            [$exitCode, $stdout] = $this->runScript();
+        } finally {
+            rmdir(SystemAuditService::path());
+        }
+
+        $this->assertNotSame(0, $exitCode);
+        $this->assertStringNotContainsString('Done.', $stdout);
+        $this->assertFalse(ChainSealService::databaseIsSealed());
+
+        // Running it again after the problem is fixed records the sealing
+        $this->assertSame(0, $this->runScript()[0]);
+        $this->assertTrue(ChainSealService::databaseIsSealed());
     }
 
     // Unsealed data gets sealed, the counts are printed, and the integrity check then reports every seal valid

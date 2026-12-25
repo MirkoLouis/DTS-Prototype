@@ -52,7 +52,7 @@ class ChainCheckpointJob
      * Write a new checkpoint of all chain heads and return its file path.
      *
      * The last checkpoint and the journal are compared with the database first; a head that is missing keeps its place in
-     * the new checkpoint instead of the document's current head. Missing entries of the journal stay in the journal too,
+     * the new checkpoint instead of the document's current head. The journal entries of such a document stay in the journal,
      * because a checkpoint holds one head per document.
      *
      * One creation at a time (worker, export, command line): the journal is trimmed by the size read at the start.
@@ -135,9 +135,11 @@ class ChainCheckpointJob
             throw new \RuntimeException("The checkpoint could not be written to {$path}.");
         }
 
-        // The checkpoint now holds what the journal lines recorded, except the entries that are missing
-        $stillMissing = $acceptMissing ? [] : array_filter($missingHeads, fn ($head) => $head['journaled']);
-        ChainHeadJournal::trim($journal['bytes'], array_map(fn ($head) => array_intersect_key($head, ['ts' => 1, 'document_id' => 1, 'hash' => 1]), array_values($stillMissing)));
+        // The checkpoint now holds what the journal lines recorded, except for a document with a missing head: its missing
+        // entries and the ones written since are on record only here
+        $replacedAt = $this->lastReplacedAt();
+        $keep = $acceptMissing ? [] : array_filter($journal['entries'], fn ($entry) => isset($missing[(int) $entry['document_id']]) && self::time($entry['ts']) > $replacedAt);
+        ChainHeadJournal::trim($journal['bytes'], array_values($keep));
 
         return $path;
     }
@@ -147,7 +149,7 @@ class ChainCheckpointJob
      * before the newest restore or reseed.
      *
      * @param array $journalEntries the entries of ChainHeadJournal::read()
-     * @return array<int, array{ts: string, document_id: int, hash: string, journaled: bool}>
+     * @return array<int, array{ts: string, document_id: int, hash: string}>
      */
     private function unexplainedMissingHeads(array $journalEntries): array
     {
@@ -156,7 +158,7 @@ class ChainCheckpointJob
             $checkpoint = json_decode((string) file_get_contents($path), true);
             if (is_array($checkpoint) && self::isIntact($checkpoint)) {
                 foreach ($checkpoint['heads'] as $documentId => $hash) {
-                    $recorded[] = ['ts' => $checkpoint['created_at'], 'document_id' => (int) $documentId, 'hash' => $hash, 'journaled' => false];
+                    $recorded[] = ['ts' => $checkpoint['created_at'], 'document_id' => (int) $documentId, 'hash' => $hash];
                 }
                 break;
             }
@@ -165,8 +167,7 @@ class ChainCheckpointJob
         }
 
         $replacedAt = $this->lastReplacedAt();
-        $journaled = array_map(fn ($entry) => $entry + ['journaled' => true], $journalEntries);
-        $recorded = array_filter([...$recorded, ...$journaled], fn ($head) => self::time($head['ts']) > $replacedAt);
+        $recorded = array_filter([...$recorded, ...$journalEntries], fn ($head) => self::time($head['ts']) > $replacedAt);
 
         return self::missingHeads($recorded);
     }

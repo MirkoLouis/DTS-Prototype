@@ -416,7 +416,7 @@ class ChainSealService
         // A full run that found no v1 seal leaves only v2 seals, so there is no v1 window to keep open. Data that still carries
         // v1 seals (a database sealed by 2.7.12 to 2.7.14 that lost its record) is never declared upgraded here: the upgrade command does that.
         if ($fullRun && $successful && $stats['old_version_chain_seals'] === 0 && $context['upgradeState'] === self::UPGRADE_PENDING) {
-            SystemAuditService::record(self::UPGRADED_EVENT, [
+            SystemAuditService::recordOrFail(self::UPGRADED_EVENT, [
                 'database' => (string) Config::get('database', 'dbname', ''),
                 'version' => self::CHAIN_SEAL_VERSION,
                 'source' => 'sealed with version 2',
@@ -475,13 +475,15 @@ class ChainSealService
 
     /**
      * Record the first successful sealing of the database outside the database (in the system audit log).
+     *
+     * Throws when it cannot be written: without the record a removed seal does not count as tampering.
      */
     private static function recordFirstSealing(bool $alreadySealed, bool $successful, int $documentsSealed): void
     {
         if ($alreadySealed || !$successful) {
             return;
         }
-        SystemAuditService::record(self::SEALED_EVENT, [
+        SystemAuditService::recordOrFail(self::SEALED_EVENT, [
             'database' => (string) Config::get('database', 'dbname', ''),
             'documents_sealed' => $documentsSealed,
         ]);
