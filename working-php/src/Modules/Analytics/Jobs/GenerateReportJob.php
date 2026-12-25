@@ -100,18 +100,34 @@ class GenerateReportJob
             }
 
         } catch (\Throwable $e) {
-            $db->query("UPDATE report_jobs SET status = 'failed', error_message = :err, updated_at = NOW() WHERE id = :id", [
-                'err' => $e->getMessage(),
-                'id' => $this->reportJobId
-            ]);
-
-            $notifService = new \App\Modules\Notifications\NotificationService();
-            $notifService->notifyUser(
-                $this->userId,
-                'Report Generation Failed',
-                $e->getMessage(),
-                'error'
-            );
+            $this->fail($e->getMessage());
         }
+    }
+
+    /**
+     * The job waited too long in the queue: the report is marked failed, so the page stops waiting for it.
+     */
+    public function expire(string $reason): void
+    {
+        $this->fail("The report was not generated: {$reason}");
+    }
+
+    /**
+     * Mark the report failed and tell the requester.
+     */
+    private function fail(string $message): void
+    {
+        Database::getInstance()->query("UPDATE report_jobs SET status = 'failed', error_message = :err, updated_at = NOW() WHERE id = :id", [
+            'err' => $message,
+            'id' => $this->reportJobId
+        ]);
+
+        $notifService = new \App\Modules\Notifications\NotificationService();
+        $notifService->notifyUser(
+            $this->userId,
+            'Report Generation Failed',
+            $message,
+            'error'
+        );
     }
 }

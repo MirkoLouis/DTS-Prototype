@@ -37,6 +37,7 @@ class QueueService
 
     // A job that has not started this many seconds after it was queued is refused
     public const MAX_JOB_AGE_SECONDS = 86400;
+    public const EXPIRED_MESSAGE = 'it was queued more than a day ago. Start it again if it is still needed.';
 
     private Database $db;
 
@@ -70,7 +71,8 @@ class QueueService
     /**
      * Check a claimed job's signature, age and single use, and return the job object to run.
      *
-     * The nonce is remembered in a file outside the database, so a copied row cannot run a job a second time.
+     * The nonce is remembered in a file outside the database, so a copied row cannot run a job a second time. A job that is
+     * too old does not run either, but its expire() method (when it has one) tells the requester and frees what waits for it.
      *
      * @param array $row the row of the jobs table
      * @throws \RuntimeException when the job was not queued by the application, is too old or has already run
@@ -84,12 +86,16 @@ class QueueService
         if (!self::isJobClass($job['class'])) {
             throw new \RuntimeException("Job refused: {$job['class']} is not a known job class.");
         }
-        if (time() - $job['queued_at'] > self::MAX_JOB_AGE_SECONDS) {
-            throw new \RuntimeException('Job refused: it was queued more than a day ago. Start it again if it is still needed.');
-        }
         self::useNonce($job['nonce']);
+        $instance = new $job['class'](...$job['data']);
+        if (time() - $job['queued_at'] > self::MAX_JOB_AGE_SECONDS) {
+            if (method_exists($instance, 'expire')) {
+                $instance->expire(self::EXPIRED_MESSAGE);
+            }
+            throw new \RuntimeException('Job refused: ' . self::EXPIRED_MESSAGE);
+        }
 
-        return new $job['class'](...$job['data']);
+        return $instance;
     }
 
     /**

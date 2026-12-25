@@ -2,6 +2,9 @@
 
 namespace Tests\Workflow;
 
+use App\Modules\Integrity\SealableList;
+use App\Modules\Integrity\ReviewList;
+use App\Modules\Analytics\Jobs\GenerateReportJob;
 use Tests\Support\SleepJob;
 use App\Modules\Integrity\Jobs\SealUnsealedJob;
 use App\Common\Database\Database;
@@ -237,5 +240,54 @@ class QueueServiceTest extends TestCase
         $job['mac'] = (new \ReflectionMethod(QueueService::class, 'jobMac'))->invoke(null, $job);
 
         $this->assertStringContainsString('more than a day', $this->refusal($job));
+    }
+
+    // Queue a job, make it too old, and let the queue refuse it
+    private function refuseAsExpired(string $class, array $data): void
+    {
+        $job = ['class' => $class, 'data' => $data, 'queued_at' => time() - QueueService::MAX_JOB_AGE_SECONDS - 1, 'nonce' => bin2hex(random_bytes(8))];
+        $job['mac'] = (new \ReflectionMethod(QueueService::class, 'jobMac'))->invoke(null, $job);
+        $this->assertStringContainsString('more than a day', $this->refusal($job));
+    }
+
+    // An expired report is marked failed and its requester is told, so the page stops waiting
+    public function test_an_expired_report_is_marked_failed(): void
+    {
+        $db = Database::getInstance();
+        $user = $this->fx['users']['records.unit'];
+        $db->query("INSERT INTO report_jobs (id, user_id, status) VALUES ('report-1', :u, 'queued')", [':u' => $user]);
+
+        $this->refuseAsExpired(GenerateReportJob::class, ['report-1', $user, []]);
+
+        $this->assertSame('failed', $db->query("SELECT status FROM report_jobs WHERE id = 'report-1'")->fetchColumn());
+        $this->assertSame(1, (int) $db->query('SELECT COUNT(*) FROM notifications WHERE user_id = :u', [':u' => $user])->fetchColumn());
+    }
+
+    // Expired sealing jobs give their documents back to the lists
+    public function test_expired_sealing_jobs_release_their_documents(): void
+    {
+        $admin = $this->fx['users']['admin'];
+        SealableList::write('check-1', [5], []);
+        SealableList::queue('check-1');
+        ReviewList::write('check-1', [[7, 'DEPED-7', 'reason']]);
+        ReviewList::markPending('check-1', [7]);
+
+        $this->refuseAsExpired(SealUnsealedJob::class, ['check-1', $admin]);
+        $this->refuseAsExpired(SealUnsealedJob::class, ['check-1', $admin, SealUnsealedJob::MODE_REVIEW, [7]]);
+
+        $this->assertFalse(SealableList::current('check-1')['queued']);
+        $this->assertCount(1, ReviewList::visible('check-1'));
+    }
+
+    // A forged row never reaches the job, not even its expiry
+    public function test_an_unsigned_expired_job_changes_nothing(): void
+    {
+        $db = Database::getInstance();
+        $user = $this->fx['users']['records.unit'];
+        $db->query("INSERT INTO report_jobs (id, user_id, status) VALUES ('report-2', :u, 'queued')", [':u' => $user]);
+
+        $this->refusal(['class' => GenerateReportJob::class, 'data' => ['report-2', $user, []], 'queued_at' => 1, 'nonce' => 'x', 'mac' => str_repeat('0', 64)]);
+
+        $this->assertSame('queued', $db->query("SELECT status FROM report_jobs WHERE id = 'report-2'")->fetchColumn());
     }
 }

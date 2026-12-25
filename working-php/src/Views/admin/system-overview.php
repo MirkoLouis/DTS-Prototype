@@ -192,6 +192,9 @@ ob_start(); ?>
                                             <?php else: ?>
                                                 <dd class="text-right font-mono <?= ($checkpoint['missing_heads'] > 0 || !$checkpoint['file_intact']) ? 'text-red-500 font-bold' : '' ?>">
                                                     <?= number_format((int) $checkpoint['missing_heads']) ?><?= $checkpoint['file_intact'] ? '' : ' (file altered)' ?>
+                                                    <?php if (!empty($checkpoint['missing_document_ids'])): ?>
+                                                        <span class="block text-xs font-normal break-words">document ids: <?= e(implode(', ', array_map('intval', array_slice($checkpoint['missing_document_ids'], 0, 20)))) ?><?= count($checkpoint['missing_document_ids']) > 20 ? ', …' : '' ?></span>
+                                                    <?php endif; ?>
                                                 </dd>
                                             <?php endif; ?>
                                             <?php // Accounts whose role, credentials or signing keys were changed outside the system ?>
@@ -199,7 +202,7 @@ ob_start(); ?>
                                             <?php if ($accountSeals === null): ?>
                                                 <dd class="text-right text-gray-400 italic">not checked yet</dd>
                                             <?php elseif (!$accountSeals['enforced']): ?>
-                                                <dd class="text-right text-gray-400 italic">not sealed yet</dd>
+                                                <dd class="text-right font-mono text-amber-600 font-bold">not sealed (run <span class="whitespace-nowrap">seal-accounts.php</span>)</dd>
                                             <?php else: ?>
                                                 <dd class="text-right font-mono break-words <?= $changedAccounts !== [] ? 'text-red-500 font-bold' : '' ?>"><?= count($changedAccounts) ?><?= $changedAccounts !== [] ? ': ' . e(implode(', ', array_slice($changedAccounts, 0, 10))) : '' ?></dd>
                                             <?php endif; ?>

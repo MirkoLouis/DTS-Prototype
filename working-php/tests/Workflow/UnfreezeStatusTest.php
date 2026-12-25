@@ -6,6 +6,7 @@ use Tests\Support\IntegrityAudit;
 use App\Modules\System\SystemAuditService;
 use App\Modules\Integrity\Jobs\IntegrityCheckJob;
 use App\Modules\Integrity\IntegrityCheckService;
+use App\Modules\Integrity\AccountSealService;
 use App\Modules\Integrity\ChainSealService;
 use App\Common\Database\Database;
 use App\Modules\Integrity\HashChainService;
@@ -346,6 +347,7 @@ class UnfreezeStatusTest extends TestCase
     {
         $s = Fixtures::submit();
         ChainSealService::sealExisting();
+        AccountSealService::sealAll();
         $notices = fn () => (int) Database::getInstance()->query("SELECT COUNT(*) FROM notifications WHERE title = 'Integrity Check found a problem' AND user_id = :u", [':u' => $this->fx['users']['admin']])->fetchColumn();
         $daily = function (): void {
             $id = IntegrityCheckService::startOrAttach(null)['job_id'];

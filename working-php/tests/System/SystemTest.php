@@ -537,6 +537,12 @@ class SystemTest extends TestCase
         // Every later event is a refused "process" action, as many per document as the run made attempts on it
         $refused = array_slice($entries, count(self::EXPECTED_AUDIT_EVENTS));
         $this->assertSame([], array_values(array_diff(array_column($refused, 'event'), [self::REFUSED_ACTION_EVENT])), 'The audit log holds an unexpected event.');
+        // array_column() skips a record without the key, so every record must have both before they are compared
+        foreach ($refused as $entry) {
+            $this->assertArrayHasKey('action', $entry['data'], 'A refusal names no action.');
+            $this->assertArrayHasKey('document_id', $entry['data'], 'A refusal names no document.');
+        }
+        $this->assertCount(array_sum(array_column($lifecycle, 'refusals')), $refused, 'The number of recorded refusals differs from the attempts made.');
         $this->assertSame([], array_values(array_diff(array_column(array_column($refused, 'data'), 'action'), ['process'])), 'An action other than "process" was refused.');
         $this->assertEquals(
             array_filter(array_column($lifecycle, 'refusals', 'id')),

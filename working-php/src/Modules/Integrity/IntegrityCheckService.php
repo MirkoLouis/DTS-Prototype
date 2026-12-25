@@ -5,6 +5,7 @@ namespace App\Modules\Integrity;
 use App\Common\Database\Database;
 use App\Modules\Integrity\Jobs\IntegrityCheckJob;
 use App\Modules\System\QueueService;
+use App\Modules\System\WorkerScheduleService;
 
 /**
  * Starts the Integrity Check and finds the one that is running: the server owns it, so every page load (another tab,
@@ -14,6 +15,11 @@ class IntegrityCheckService
 {
     // MySQL named lock held while looking for a running check and starting one, so two requests cannot both start one
     private const START_LOCK = 'dts_integrity_check_start';
+
+    // The worker's daily check: its name in worker_schedule, its interval, and the wait before another try
+    public const DAILY_TASK = 'integrity_check';
+    private const DAILY_SECONDS = 86400;
+    public const DAILY_RETRY_SECONDS = 300;
 
     // Statuses of a check whose job is still working ('finishing': writing its results)
     private const RUNNING = ['queued', 'processing', 'finishing'];
@@ -61,8 +67,34 @@ class IntegrityCheckService
             && ($results['seal_configured'] ?? true)
             && ($checkpoint === null || ($checkpoint['missing_heads'] == 0 && $checkpoint['file_intact']))
             && ($results['audit_log']['bad_lines'] ?? []) === []
+            && ($results['account_seals']['enforced'] ?? true)
             && ($results['account_seals']['accounts'] ?? []) === []
             && ($results['account_seals']['keys'] ?? []) === [];
+    }
+
+    /**
+     * Start the daily check of the worker, when it is due.
+     *
+     * The day counts as done only once a check of its own is queued. While another check runs (its results go to whoever
+     * asked for it, not to every administrator) or a cancelled one is still stopping, it is tried again after a few minutes.
+     *
+     * @return string|null what happened, for the worker's output, or null when the check is not due
+     */
+    public static function startDaily(WorkerScheduleService $schedule, int $now): ?string
+    {
+        if (!$schedule->isDue(self::DAILY_TASK, self::DAILY_SECONDS, $now)) {
+            return null;
+        }
+        try {
+            $started = !self::startOrAttach(null)['attached'];
+            $outcome = $started ? 'Daily Integrity Check queued.' : 'Daily Integrity Check waits for the check that is running.';
+        } catch (\Throwable $e) {
+            $started = false;
+            $outcome = 'Daily Integrity Check could not be queued: ' . $e->getMessage();
+        }
+        $schedule->markRun(self::DAILY_TASK, $started ? $now : $now - self::DAILY_SECONDS + self::DAILY_RETRY_SECONDS);
+
+        return $outcome;
     }
 
     /**

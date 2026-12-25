@@ -2,6 +2,8 @@
 
 namespace Tests\Workflow;
 
+use App\Modules\Integrity\IntegrityCheckService;
+use App\Common\Database\Database;
 use App\Modules\System\WorkerScheduleService;
 use Tests\TestCase;
 
@@ -70,5 +72,27 @@ class WorkerScheduleTest extends TestCase
         $schedule->markRun('integrity_check', self::T0 + 10 * self::DAY);
 
         $this->assertTrue($schedule->isDue('integrity_check', self::DAY, self::T0));
+    }
+
+    // The daily check counts as done only once a check of its own is queued; until then it is tried again after a few minutes
+    public function test_the_daily_check_waits_for_a_running_check(): void
+    {
+        $schedule = new WorkerScheduleService();
+        $manual = IntegrityCheckService::startOrAttach($this->fx['users']['admin'])['job_id'];
+
+        $this->assertStringContainsString('waits', (string) IntegrityCheckService::startDaily($schedule, self::T0));
+        $this->assertNull(IntegrityCheckService::startDaily($schedule, self::T0 + IntegrityCheckService::DAILY_RETRY_SECONDS - 1));
+
+        // Cancelled but still in the queue: refused, and tried again as well
+        $db = Database::getInstance();
+        $db->query("UPDATE integrity_checks SET status = 'cancelled', updated_at = NOW() WHERE id = :id", [':id' => $manual]);
+        $retry = self::T0 + IntegrityCheckService::DAILY_RETRY_SECONDS;
+        $this->assertStringContainsString('could not be queued', (string) IntegrityCheckService::startDaily($schedule, $retry));
+
+        $db->query('DELETE FROM jobs');
+        $retry += IntegrityCheckService::DAILY_RETRY_SECONDS;
+        $this->assertStringContainsString('queued.', (string) IntegrityCheckService::startDaily($schedule, $retry));
+        $this->assertSame(1, (int) $db->query('SELECT COUNT(*) FROM integrity_checks WHERE user_id IS NULL')->fetchColumn());
+        $this->assertNull(IntegrityCheckService::startDaily($schedule, $retry + self::DAY - 1));
     }
 }
